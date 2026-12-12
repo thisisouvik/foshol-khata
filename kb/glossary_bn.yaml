@@ -1,0 +1,13 @@
+# Bengali Farm Glossary (v0.1 starter)
+# Maps local/dialectal terms to canonical terms before NLU and retrieval.
+
+crops:
+  ধান: paddy
+  আমন: aman_paddy
+  বোরো: boro_paddy
+  আলু: potato
+
+symptoms:
+  দাগ: leaf_spot
+  পোকা: pest
+  পচন: rot
