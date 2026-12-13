@@ -74,3 +74,20 @@ FOLLOW-UP -> CHECK OUTCOME -> SAVE OUTCOME -> NEXT STEP
 - Pre-render fixed phrases (consent, greetings, buttons) as cached audio.
 - When speech confidence is low, repeat what was understood and ask yes or no instead of free speech.
 - Every reply has a caption of two lines or less, for shared phones and noisy places.
+
+## Phase 3 text flow
+
+Every `/start` offers **বাংলা** and **English** before requesting consent or
+resuming the diary. `/language` changes the interface while preserving the
+original consent language and the farmer's own words.
+
+Telegram asks for a village, plot name, crop, and sowing or planting date.
+Farmers can type Bengali or English numerals, choose **আজ**, or skip an unknown
+date. The bot reads back the four fields in one message and saves them only
+after **হ্যাঁ, খাতায় রাখুন**. The diary lists confirmed plots and lets farmers
+change one field at a time. Each correction replaces the same Geniffy plot
+source after another confirmation.
+
+The bot keeps drafts in its running worker. A restart clears drafts, and saved
+plots remain in Geniffy. If a confirmed deletion stops midway, the bot keeps the
+request pending in SQLite and offers to retry it when the farmer returns.

@@ -1,6 +1,6 @@
 # ফসল খাতা · Implementation phases
 
-**Status** · Phase 1 is ready for owner testing. Phase 2 starts after the owner accepts Phase 1 and approves the next phase.
+**Status** · Phase 4 is ready for [owner testing in Telegram](../README.md#phase-4-phone-check). Phase 5 awaits approval.
 
 This is the build order for the v0.1 demo. It starts with the nature-themed website, then builds the Bengali Telegram diary, its Geniffy memory loop, and the demo tools. See [design.md](../design.md) for the UI spec, [architecture.md](architecture.md) for system boundaries, and [roadmap-and-plan.md](roadmap-and-plan.md) for the broader event and release schedule.
 
@@ -24,13 +24,19 @@ The repository has a Next.js and shadcn scaffold in `web/`, a FastAPI app with `
 
 **Test and approve.** Save a dated synthetic plot fact, restart the app, and retrieve it with a related cue. Confirm that a second farmer cannot retrieve it. Correct the fact, verify the update after any provider indexing delay, and erase the disposable space. Check that a retry after a failed write avoids duplicate notes and that a provider outage produces an explicit error. Record evidence from the live Geniffy round trip alongside deterministic local tests.
 
+**Verification.** The live test passed with a fresh synthetic farmer space. It reused the source on a repeated confirmation, retrieved the fact with fresh clients, verified that a second farmer could not retrieve it, corrected it, and confirmed that search returned no memories after deletion. The local suite also checks recovery from a lost save response and explicit errors during a provider outage.
+
 ## Phase 3 · Telegram onboarding and diary controls in Bengali
 
 **Build.** Wire the Telegram bot to the shared orchestrator with text and buttons. Implement consent, plot setup with read-back, **আমার খাতা**, correction, and two-step deletion. Save only confirmed plot facts. Connect the website start action to the verified bot and include help for visitors who need Telegram setup.
 
 **Test and approve.** Open the bot from the landing page on a phone. Decline consent and verify that no plot fact or Geniffy space is created. Start again, accept, confirm a paddy plot, and find it later in the diary. Correct the plot and replay a confirmation to check duplicate handling. Delete a disposable farmer and verify that the Geniffy space and related operational data are erased and the bot returns to the welcome flow.
 
+**Verification.** A synthetic Bengali onboarding run passed against live Geniffy. It checked consent, read-back, repeated confirmation, correction, and deletion with a safe retry. The Telegram adapter passed a synthetic update test for private messages and buttons. Telegram verified `@FosholKhatabot`, and both landing page languages link to it. The owner can now verify the conversation on a phone.
+
 ## Phase 4 · Plot-aware advice and action logging
+
+**Demo scope.** The bilingual bot uses curated water checks and exact plot-scoped Geniffy records. A guided question button works alongside supported text questions. Wider model-based advice and expert review remain outside this demo. Work entries use explicit status, date and confirmation. A completion references the original plan so the history can resolve it without rewriting the original record.
 
 **Build.** Curate a cited knowledge base for paddy and potato in the demo region. Retrieve relevant source material and the farmer’s plot history before generating a reply. Return one next step and when to do it, or escalate when the source or plot details are insufficient. Treat a plan to act and a report of completed work as distinct statements. Save only what the farmer confirms.
 

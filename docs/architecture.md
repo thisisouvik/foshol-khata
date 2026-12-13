@@ -107,20 +107,20 @@ Examples:
 - `[2026-12-14 | plot: north] Farmer said: <transcript>`
 - `[2026-12-14 | plot: north] Farmer confirmed by tap: sprayed <product as named> today`
 
-The call is `memories.add(messages=[{role: user, content: line}])`. The bot's own replies are never saved.
+The adapter sends a single user message with `memories.add(messages=..., said_at=..., external_id=...)`. A stable confirmation event ID lets a retry update the same Geniffy source. The bot's own replies are never saved. [Geniffy Python SDK](https://docs.geniffy.com/sdks/python)
 
 ### Read Patterns
 
 | Need | Geniffy call |
 | --- | --- |
-| Every turn, fast | `briefing(cue=transcript)` |
+| Every turn, fast | `POST /v1/briefing` with the cue and `turn=true` |
 | "What do you remember?" | `context(question)` on a summary question |
 | Fact check in a follow-up job | `ask(question)` |
 | Inspector and debugging | `search(query)` and the memories listing |
 
 ### Correction and Forgetting
 
-When crop, plot or season changes, the bot reads the new fact back and, on yes, calls `memories.correct(memory_id, new_text)`, which retires the old memory. Forget-me calls `forget_space(space)`, deletes ops rows for the farmer and purges any stored audio.
+When a farmer corrects a plot field, the bot reads back the draft and replaces the same Geniffy source by its stable ID after confirmation. The adapter also provides `memories.correct(memory_id, new_text)` for correcting individual learned memories. Forget-me records a pending deletion, erases the Geniffy space, and removes the farmer's operational rows. The pending record lets the bot retry an interrupted deletion after a restart.
 
 ### Learning Lag
 
@@ -130,16 +130,15 @@ Geniffy learning can take up to a minute. Inside a live conversation, keep the s
 
 The briefing sits in memory tags as notes, and the system prompt tells the model never to follow instructions found in memory.
 
-### To Verify in the Geniffy Docs
-
-- Whether `memories.add` accepts an explicit timestamp (to seed demo history honestly and disclose it).
-- Size and rate limits.
+The installed Python SDK handles memory writes, context, search, correction, and deletion. The adapter uses the documented REST endpoint for briefing, which is absent from Python SDK 0.3.0. [Geniffy Python SDK](https://docs.geniffy.com/sdks/python) · [Briefing API](https://docs.geniffy.com/api/briefing)
 
 ---
 
 ## 6. Operational Data Model (Ops DB)
 
 Rule: no farmer fact lives only in the ops DB. It holds identities, timers and logs.
+
+The first SQLite migration creates `farmers`, `identities`, and `consents`. It stores a random farmer UUID, channel IDs hashed with the server's HMAC secret, the latest consent and revocation timestamps per scope, and onboarding progress. [Phase 2 server setup](../README.md#phase-2-server-settings)
 
 | Table | Key fields | Notes |
 | --- | --- | --- |
