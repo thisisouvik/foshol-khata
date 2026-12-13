@@ -1,0 +1,138 @@
+"""Small bilingual West Bengal field guide. Only approved question forms match."""
+
+import re
+import unicodedata
+from dataclasses import dataclass
+from datetime import date
+
+from app.memory import Plot, Work
+
+
+@dataclass(frozen=True)
+class Passage:
+    crops: tuple[str, ...]
+    publisher: str
+    url: str
+    bn: str
+    en: str
+
+
+GUIDE = (
+    Passage(
+        (
+            "rice",
+            "paddy",
+            "aman rice",
+            "boro rice",
+            "aus rice",
+            "ধান",
+            "আমন ধান",
+            "বোরো ধান",
+            "আউশ ধান",
+        ),
+        "IRRI · Rice Knowledge Bank",
+        "https://rkb-odisha.in/wp-content/uploads/2024/09/good-water-management-practices-english.pdf",
+        "জল বেরিয়ে যাওয়ার পথ খুঁজতে ধানজমির আলে ফাটল বা গর্ত আছে কি না দেখুন।",
+        "Check the paddy bunds for cracks or holes where water could escape.",
+    ),
+    Passage(
+        ("আলু", "potato", "potatoes"),
+        "West Bengal IWD · p. 184",
+        "https://www.wbiwd.gov.in/uploads/Final_ESMF_WBMIFMP.pdf#page=197",
+        "জল জমে থাকা এড়াতে আলুর জমিতে কোথাও জল দাঁড়িয়ে আছে কি না দেখুন।",
+        "Check the potato plot for standing water to spot waterlogging.",
+    ),
+)
+
+
+def normalized(value: str) -> str:
+    return unicodedata.normalize("NFC", " ".join(value.casefold().split()).strip(" ?।.!"))
+
+
+def intent(text: str) -> str:
+    """Identify clear reports but always collect the status by explicit choice."""
+    value = normalized(text)
+    if value.startswith(("did i ", "have i ", "আমি কি ", "কাজটা হয়েছে", "কাজ কি")):
+        return "history"
+    if (
+        "?" not in text
+        and re.search(
+            r"^(?:i (?:plan to|will|checked|watered|irrigated|finished|completed) |i['’]ll )"
+            r"|(?:করেছি|করব|করবো|দিয়েছি|দিয়েছিলাম|দেব|দেবো|দেখেছি|দেখব)$",
+            value,
+        )
+        and value not in QUESTIONS
+        and not re.search(r"কী|কি |কত|কখন|কেন|কেমন|কোন", value)
+    ):
+        return "work"
+    return "ask"
+
+
+QUESTIONS = {
+    normalized(q)
+    for q in (
+        "জল",
+        "সেচ",
+        "পানি",
+        "জল দেব কি",
+        "সেচ দেব কি",
+        "আজ কী দেখব",
+        "আজ কি দেখব",
+        "আজ কী করব",
+        "এখন কী করব",
+        "জল নিয়ে কী দেখব",
+        "জমিতে জল দেব কি",
+        "water",
+        "irrigation",
+        "water check",
+        "should i irrigate",
+        "should i water today",
+        "what should i check today",
+        "what should i do today",
+        "what should i check",
+    )
+}
+
+
+def emergency(text: str) -> bool:
+    return bool(
+        re.search(
+            r"poison|swallowed|dizz|vomit|faint|breathless|trouble breathing|feel sick|unconscious|"
+            r"বিষ খে|বিষক্রিয়া|বমি|মাথা ঘুর|শ্বাসকষ্ট|অজ্ঞান|অসুস্থ",
+            normalized(text),
+        )
+    )
+
+
+def line(work: Work, t) -> str:
+    state = t("হয়েছে", "Completed") if work.done else t("পরিকল্পনা", "Planned")
+    return f"{work.day} · {state} · {work.note}"
+
+
+def answer(plot: Plot, records: list[Work], question: str, today: date, t) -> str:
+    passage = next((p for p in GUIDE if normalized(plot.crop) in map(normalized, p.crops)), None)
+    heading = f"{plot.name} · {plot.crop} · {plot.village}"
+    if not passage or normalized(question) not in QUESTIONS or not plot.sowing_date:
+        return (
+            heading
+            + "\n"
+            + t(
+                "নির্ভরযোগ্য উত্তর দেওয়ার মতো তথ্য নেই। আজ স্থানীয় কৃষি দপ্তর বা কৃষি বিজ্ঞান কেন্দ্রে জিজ্ঞাসা করুন।",
+                "I lack enough verified guidance or plot details. Ask your local agriculture office or KVK today.",
+            )
+        )
+    history = [t("বোনা বা রোপণ", "Planted") + " · " + plot.sowing_date]
+    for done in (True, False):
+        candidates = [w for w in records if w.done == done]
+        if candidates:
+            history.append(line(candidates[0 if done else -1], t))
+    return "\n".join(
+        [
+            heading,
+            *history,
+            "",
+            f"{passage.publisher}\n{passage.url}",
+            "",
+            f"{today.isoformat()} · " + t(passage.bn, passage.en),
+        ]
+    )
