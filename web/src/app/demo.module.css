@@ -1,0 +1,228 @@
+﻿.demo {
+  padding: clamp(3.5rem, 7vw, 6.5rem) var(--page-gutter);
+  background: #e5ecdf;
+}
+
+.inner {
+  margin: auto;
+  max-width: 72rem;
+  display: grid;
+  grid-template-columns: minmax(15rem, 0.85fr) minmax(35rem, 1.65fr);
+  align-items: center;
+  gap: clamp(2rem, 5vw, 5rem);
+}
+
+.intro {
+  display: grid;
+  gap: 1.1rem;
+  max-width: 33rem;
+}
+.intro h2 {
+  font:
+    560 clamp(2.2rem, 4vw, 3.2rem)/1.2 var(--font-display),
+    serif;
+}
+.intro p {
+  font-size: 1.06rem;
+  color: #364b3b;
+  line-height: 1.65;
+}
+.intro a,
+.times strong,
+.summary button,
+.toolbar,
+.summary {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.intro a {
+  min-height: 3rem;
+  width: fit-content;
+  font-weight: 600;
+  font-size: 0.94rem;
+}
+.intro a:hover,
+.picker a,
+.other {
+  text-decoration: underline;
+  text-underline-offset: 0.25rem;
+}
+.icon {
+  width: 3.5rem;
+  height: 3.5rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #f5cd58;
+}
+.picker {
+  padding: clamp(1.25rem, 2.6vw, 2.25rem);
+  border-radius: 1.6rem;
+  background: #fffef9;
+  border: 1px solid #d2dac9;
+  box-shadow: 0 14px 32px #21341e09;
+}
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(12.5rem, 1fr);
+  gap: 1.5rem;
+}
+.toolbar,
+.summary {
+  justify-content: space-between;
+}
+.toolbar strong {
+  font-size: 1.13rem;
+}
+.picker button {
+  transition: background-color 0.15s;
+}
+.picker button:disabled {
+  cursor: default;
+  opacity: 0.36;
+}
+.toolbar button,
+.dates button {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.toolbar button {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+.dates {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+}
+.dates span {
+  line-height: 3;
+  color: #53634e;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.dates button {
+  width: 100%;
+  max-width: 3.25rem;
+  aspect-ratio: 1;
+  justify-self: center;
+  font-weight: 500;
+}
+.dates button:not(:disabled):hover,
+.toolbar button:not(:disabled):hover,
+.slots button:not(:disabled):hover {
+  background: #e6eddf;
+}
+.picker button[aria-pressed="true"],
+.picker button[aria-pressed="true"]:hover {
+  background: var(--forest);
+  color: white;
+}
+.times {
+  border-left: 1px solid var(--rule);
+  padding-left: 1.25rem;
+}
+.times strong {
+  min-height: 2.75rem;
+}
+.slots {
+  margin-top: 0.85rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.slots button,
+.times input {
+  min-height: 3rem;
+  border: 1px solid #cbd6c4;
+  border-radius: 0.75rem;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+.times input {
+  padding: 0.4rem;
+  width: 100%;
+}
+.other {
+  font-size: 0.95rem;
+  height: 3rem;
+  color: var(--leaf);
+}
+.summary {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--rule);
+  flex-wrap: wrap;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.summary button {
+  justify-content: center;
+  min-height: 3.25rem;
+  padding-inline: 1.2rem;
+  border-radius: 2rem;
+  background: var(--forest);
+  color: white;
+}
+.summary button:not(:disabled):hover {
+  background: var(--leaf);
+}
+.summary button:disabled {
+  opacity: 1;
+  color: #4b5b4c;
+  background: #e0e6dc;
+}
+.picker p {
+  margin-top: 1rem;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+.fallback textarea {
+  display: block;
+  width: 100%;
+  min-height: 6rem;
+  padding: 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.6rem;
+}
+@media (max-width: 980px) {
+  .inner {
+    grid-template-columns: 1fr;
+    max-width: 44rem;
+  }
+  .intro {
+    max-width: none;
+  }
+}
+@media (max-width: 625px) {
+  .fields {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+  .times {
+    border-left: 0;
+    border-top: 1px solid var(--rule);
+    padding: 0.7rem 0 0;
+  }
+  .slots {
+    grid-template-columns: repeat(auto-fit, minmax(5.25rem, 1fr));
+    margin-top: 0.25rem;
+  }
+  .summary {
+    margin-top: 0.5rem;
+  }
+  .summary button {
+    width: 100%;
+  }
+  .picker {
+    padding: 1rem;
+  }
+  .dates span {
+    font-size: 0.73rem;
+  }
+  .dates button {
+    min-height: 2.2rem;
+  }
+}

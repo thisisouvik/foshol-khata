@@ -1,0 +1,235 @@
+﻿.stories {
+  background: #e6ecde;
+  padding: clamp(3rem, 6vw, 5.5rem) var(--page-gutter);
+}
+
+.inner {
+  max-width: 72rem;
+  margin: auto;
+}
+
+.heading,
+.controls,
+.controls button,
+.copy strong,
+.copy a,
+.pin {
+  display: flex;
+  align-items: center;
+}
+
+.heading {
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  justify-content: space-between;
+  margin-bottom: 2rem;
+}
+
+.heading h2 {
+  font:
+    560 clamp(2rem, 4vw, 3.125rem)/1.25 var(--font-display),
+    serif;
+}
+.controls {
+  gap: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+.controls button {
+  justify-content: center;
+  width: 3rem;
+  height: 3rem;
+  border: 1px solid #a8b6a2;
+  border-radius: 50%;
+}
+.controls button:hover {
+  color: white;
+  background: var(--forest);
+}
+.layout {
+  display: grid;
+  grid-template-columns: 1.08fr 1fr;
+  gap: 1.5rem;
+}
+.layout article,
+.map {
+  border: 1px solid #ced8c6;
+  border-radius: 1.5rem;
+  overflow: hidden;
+  background: var(--cloud);
+}
+.layout article {
+  display: flex;
+  flex-direction: column;
+}
+.layout img {
+  width: 100%;
+  height: clamp(12rem, 18vw, 15rem);
+  object-fit: cover;
+}
+.copy {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding: clamp(1.25rem, 2.6vw, 2rem);
+}
+.copy strong {
+  gap: 0.35rem;
+  color: var(--leaf);
+  font-size: 0.95rem;
+}
+.copy h3 {
+  font:
+    560 clamp(1.5rem, 2.4vw, 2.1rem)/1.32 var(--font-display),
+    serif;
+  margin: 0.7rem 0;
+}
+.stories:lang(en) h3 {
+  font-size: clamp(2rem, 3.25vw, 2.75rem);
+  font-weight: 400;
+  line-height: 1.12;
+}
+.copy p {
+  line-height: 1.65;
+  margin-bottom: 1rem;
+  color: #364b3b;
+}
+.copy a {
+  width: fit-content;
+  gap: 0.4rem;
+  min-height: 3rem;
+  font-weight: 600;
+  margin-top: auto;
+  text-decoration: underline;
+  text-underline-offset: 0.25rem;
+}
+.note {
+  margin-top: 1.25rem;
+  font-size: 0.9rem;
+  color: #405640;
+}
+.map {
+  display: grid;
+  place-items: center;
+  position: relative;
+  background-color: #f4f6ed;
+  background-image:
+    linear-gradient(#3648300b 1px, transparent 1px),
+    linear-gradient(90deg, #3648300b 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+.mapTitle {
+  position: absolute;
+  left: 5%;
+  top: 5%;
+  display: grid;
+  color: var(--leaf);
+  font-size: 0.9rem;
+}
+.mapTitle strong {
+  font-size: 1.1rem;
+  color: var(--ink);
+}
+.north {
+  position: absolute;
+  top: 5%;
+  right: 5%;
+  transform: rotate(-45deg);
+  color: var(--leaf);
+}
+.credit {
+  position: absolute;
+  bottom: 0;
+  right: 4%;
+  font-size: 0.78rem;
+  line-height: 3rem;
+  color: var(--leaf);
+}
+.canvas {
+  width: 100%;
+  max-width: 35rem;
+  position: relative;
+  aspect-ratio: 400/410;
+}
+.canvas svg {
+  display: block;
+  width: 100%;
+}
+.canvas path {
+  fill: #cedfbb;
+  stroke: #55775c;
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.canvas .available {
+  fill: #87b187;
+  cursor: pointer;
+}
+.canvas .active {
+  fill: #245438;
+}
+.pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+}
+.pin::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border: 3px solid white;
+  border-radius: 50%;
+  background: var(--forest);
+  box-shadow: 0 0 0 4px #19392522;
+}
+.pin[aria-pressed="true"]::before {
+  background: #f6bc3e;
+  box-shadow: 0 0 0 6px #efbe4a55;
+}
+.pin span {
+  position: absolute;
+  left: 88%;
+  padding: 0.4rem 0.7rem;
+  white-space: nowrap;
+  border-radius: 2rem;
+  font-size: clamp(0.76rem, 1.1vw, 0.95rem);
+  font-weight: 600;
+  background: white;
+  box-shadow: 0 2px 10px #233c2b1f;
+}
+.pin[data-side="left"] span {
+  left: auto;
+  right: 88%;
+}
+.pin[aria-pressed="true"] span,
+.pin:hover span {
+  background: var(--forest);
+  color: white;
+}
+@media (max-width: 850px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+  .canvas {
+    max-width: 28rem;
+  }
+  .map {
+    padding-block: 1rem;
+  }
+}
+@media (max-width: 460px) {
+  .mapTitle {
+    font-size: 0.76rem;
+  }
+  .mapTitle strong {
+    font-size: 0.95rem;
+  }
+  .map {
+    padding-block: 2rem;
+  }
+  .heading {
+    gap: 1rem;
+  }
+}
