@@ -1,0 +1,132 @@
+"""Contract checks for the Geniffy client against a deterministic local transport."""
+
+import json
+
+import httpx
+import pytest
+
+from app import memory
+from app.config import Settings
+
+
+def test_isolation_retry_and_delete(monkeypatch) -> None:
+    spaces: dict[str, dict[str, dict]] = {}
+    first_write = True
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        nonlocal first_write
+        assert request.headers["authorization"] == "Bearer local-test"
+        if request.method == "DELETE":
+            assert "x-geniffy-space" not in request.headers
+            spaces.pop(request.url.path.removeprefix("/v1/spaces/"))
+            return httpx.Response(200, json={})
+
+        space = request.headers["x-geniffy-space"]
+        records = spaces.get(space, {})
+        if request.url.path == "/v1/memories":
+            body = json.loads(request.content)
+            assert body["said_at"] == "2026-12-12"
+            line = body["messages"][0]
+            assert line == {"role": "user", "content": "[2026-12-12 | plot: north] আমন ধান"}
+            records = spaces.setdefault(space, {})
+            source = records.setdefault(
+                body["external_id"],
+                {"id": "source-1", "status": "learned", "text": line["content"]},
+            )
+            if first_write:
+                first_write = False
+                raise httpx.ReadTimeout("Response lost after the provider accepted the note")
+            return httpx.Response(201, json={"source": source})
+        if request.url.path == "/v1/sources/source-1":
+            return httpx.Response(200, json={"source": next(iter(records.values()))})
+        if request.url.path == "/v1/briefing":
+            assert json.loads(request.content) == {"cue": "ধান", "turn": True}
+            return httpx.Response(
+                200,
+                json={"briefing": "\n".join(record["text"] for record in records.values())},
+            )
+        if request.url.path == "/v1/context":
+            return httpx.Response(200, json={"context": "ধান", "empty": not records})
+        if request.url.path == "/v1/search":
+            return httpx.Response(
+                200,
+                json={
+                    "memories": [
+                        {
+                            "id": 42,
+                            "text": record["text"],
+                            "said_at": "2026-12-12",
+                            "source": {"id": record["id"], "kind": "note"},
+                        }
+                        for record in records.values()
+                    ]
+                },
+            )
+        if request.url.path == "/v1/memories/42":
+            assert request.method == "PATCH"
+            next(iter(records.values()))["text"] = json.loads(request.content)["text"]
+            return httpx.Response(200, json={})
+        pytest.fail(f"Unexpected request {request.method} {request.url.path}")
+
+    monkeypatch.setattr(memory, "get_settings", lambda: Settings(geniffy_api_key="local-test"))
+    monkeypatch.setattr(
+        memory,
+        "_http_client",
+        lambda: httpx.Client(transport=httpx.MockTransport(handle)),
+    )
+    fact = ("one", "আমন ধান", "north", "2026-12-12")
+    with pytest.raises(memory.MemoryProviderError, match="save"):
+        memory.remember(*fact, event_id="confirmed-plot-1")
+    source_id = memory.remember(*fact, event_id="confirmed-plot-1")
+    assert source_id == "source-1"
+    memory.wait_for_learning("one", source_id)
+    assert len(spaces["user_one"]) == 1
+    assert "আমন ধান" in memory.recall("one", "ধান")
+    assert memory.context_view("one", "What do you remember?") == "ধান"
+    assert memory.recall("two", "ধান") == memory.EMPTY_NOTE
+    assert memory.context_view("two", "What do you remember?") == memory.EMPTY_NOTE
+    assert memory.search("two", "ধান") == []
+    (hit,) = memory.search("one", "ধান")
+    assert hit.created_at == "2026-12-12"
+    assert hit.metadata["source_id"] == source_id
+    memory.correct("one", hit.memory_id, "বোরো ধান")
+    assert memory.search("one", "ধান")[0].content == "বোরো ধান"
+    memory.forget("one")
+    assert memory.search("one", "ধান") == []
+
+
+def test_unavailable_provider_and_missing_key_are_explicit(monkeypatch) -> None:
+    monkeypatch.setattr(memory, "get_settings", lambda: Settings(geniffy_api_key=""))
+    with pytest.raises(memory.MemoryConfigurationError, match="GENIFFY_API_KEY"):
+        memory.recall("one", "paddy")
+
+    monkeypatch.setattr(memory, "get_settings", lambda: Settings(geniffy_api_key="local-test"))
+
+    def unavailable(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"error": {"message": "sensitive provider message"}})
+
+    monkeypatch.setattr(
+        memory,
+        "_http_client",
+        lambda: httpx.Client(transport=httpx.MockTransport(unavailable)),
+    )
+    with pytest.raises(memory.MemoryProviderError, match="complete briefing") as error:
+        memory.recall("one", "paddy")
+    assert error.value.status == 503
+
+
+def test_briefing_uses_scoped_context_if_provider_has_disabled_it(monkeypatch) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.headers["x-geniffy-space"] == "user_one"
+        if request.url.path == "/v1/briefing":
+            return httpx.Response(404, json={"error": {"code": "not_switched_on"}})
+        assert request.url.path == "/v1/context"
+        return httpx.Response(200, json={"context": "Paddy on the north plot", "empty": False})
+
+    monkeypatch.setattr(memory, "get_settings", lambda: Settings(geniffy_api_key="local-test"))
+    monkeypatch.setattr(
+        memory,
+        "_http_client",
+        lambda: httpx.Client(transport=httpx.MockTransport(handle)),
+    )
+    assert memory.recall("one", "paddy") == "Paddy on the north plot"

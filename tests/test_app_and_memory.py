@@ -4,18 +4,30 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings, get_settings
 from app.main import create_app
-from app.memory import context_view, recall, space_for
+from app.memory import space_for
+
+
+def test_local_env_overrides_base_env_without_overriding_shell(tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GENIFFY_API_KEY", raising=False)
+    (tmp_path / ".env").write_text(
+        "GENIFFY_API_KEY=base-test-value\nIDENTITY_HASH_SECRET=local-test-secret\n",
+        encoding="utf-8",
+    )
+    (tmp_path / ".env.local").write_text("GENIFFY_API_KEY=override-test-value\n", encoding="utf-8")
+
+    settings = Settings()
+    assert settings.geniffy_api_key.get_secret_value() == "override-test-value"
+    assert settings.identity_hash_secret.get_secret_value() == "local-test-secret"
+
+    monkeypatch.setenv("GENIFFY_API_KEY", "shell-test-value")
+    assert Settings().geniffy_api_key.get_secret_value() == "shell-test-value"
 
 
 def test_space_for_uses_pseudonymous_prefix() -> None:
     assert space_for("550e8400-e29b-41d4-a716-446655440000") == (
         "user_550e8400-e29b-41d4-a716-446655440000"
     )
-
-
-def test_empty_recall_returns_default_note() -> None:
-    assert recall("farmer-1", "paddy leaf spots") == "Nothing is known about this user yet."
-    assert context_view("farmer-1", "What do you remember?") == "Nothing is known about this user yet."
 
 
 def test_healthz_endpoint() -> None:
