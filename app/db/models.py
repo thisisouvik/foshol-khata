@@ -1,0 +1,92 @@
+"""Persistent onboarding state. Plot facts belong in Geniffy."""
+
+from datetime import UTC, datetime
+from enum import StrEnum
+
+from sqlalchemy import DateTime, Enum, ForeignKey, String
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+def utc_now() -> datetime:
+    """Return UTC normalized for SQLite's timezone-naive DATETIME columns."""
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+class OnboardingState(StrEnum):
+    AWAITING_CONSENT = "awaiting_consent"
+    AWAITING_PLOT = "awaiting_plot"
+    READY = "ready"
+
+
+class ConsentScope(StrEnum):
+    MEMORY = "memory"
+    REMINDERS = "reminders"
+    WORKER_SHARING = "worker_sharing"
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Farmer(Base):
+    __tablename__ = "farmers"
+    language: Mapped[str | None] = mapped_column(String(2))
+
+    farmer_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    status: Mapped[OnboardingState] = mapped_column(
+        Enum(
+            OnboardingState,
+            values_callable=lambda states: [state.value for state in states],
+            name="onboarding_state",
+            native_enum=False,
+            create_constraint=True,
+        ),
+        default=OnboardingState.AWAITING_CONSENT,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+
+class Identity(Base):
+    __tablename__ = "identities"
+
+    channel: Mapped[str] = mapped_column(String(32), primary_key=True)
+    channel_user_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    farmer_id: Mapped[str] = mapped_column(
+        ForeignKey("farmers.farmer_id", ondelete="CASCADE"),
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+
+class Consent(Base):
+    __tablename__ = "consents"
+
+    farmer_id: Mapped[str] = mapped_column(
+        ForeignKey("farmers.farmer_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    scope: Mapped[ConsentScope] = mapped_column(
+        Enum(
+            ConsentScope,
+            values_callable=lambda scopes: [scope.value for scope in scopes],
+            name="consent_scope",
+            native_enum=False,
+            create_constraint=True,
+        ),
+        primary_key=True,
+    )
+    version: Mapped[str] = mapped_column(String(32))
+    language: Mapped[str] = mapped_column(String(16))
+    granted_at: Mapped[datetime] = mapped_column(DateTime)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class DiaryDeletion(Base):
+    """A pending deletion, kept until Geniffy and local records are erased."""
+
+    __tablename__ = "diary_deletions"
+
+    farmer_id: Mapped[str] = mapped_column(
+        ForeignKey("farmers.farmer_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
