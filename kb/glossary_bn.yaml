@@ -11,3 +11,20 @@ symptoms:
   দাগ: leaf_spot
   পোকা: pest
   পচন: rot
+
+# Exact speech variants only. Do not rewrite proper names or guess chemicals.
+speech:
+  আমন ধান: aman_paddy
+  বোরো ধান: boro_paddy
+  বোর ধান: boro_paddy
+  আলু চাষ: potato
+  আলূ: potato
+  ধান চাষ: paddy
+  পাতার দাগ: leaf_spot
+  পোকামাকড়: pest
+  পচা: rot
+  আজ কি দেখবো: water_check
+  আজ কী দেখবো: water_check
+  আজকি দেখম: water_check
+  আজ কি দেখম: water_check
+  শেচ: irrigation

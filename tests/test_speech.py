@@ -1,0 +1,205 @@
+import asyncio
+import io
+import os
+import random
+import wave
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+
+from app import memory
+from app.channels import telegram
+from app.config import get_settings
+from app.db.models import Base
+from app.db.store import OperationalStore, operational_engine
+from app.orchestrator import DiaryOrchestrator, Reply
+from app.speech import audio
+from app.speech.bengali import clean, normalize, spoken_reply
+
+
+@pytest.fixture
+def diary(tmp_path, monkeypatch):
+    engine = operational_engine(f"sqlite:///{(tmp_path / 'speech.db').as_posix()}")
+    Base.metadata.create_all(engine)
+    store = OperationalStore(engine, "speech-test-identity-hash-secret")
+    bot = DiaryOrchestrator(store)
+    plots = []
+    monkeypatch.setattr(memory, "list_plots", lambda _: plots)
+    monkeypatch.setattr(memory, "list_work", lambda *_: [])
+    monkeypatch.setattr(memory, "save_plot", lambda _, p: plots.append(p))
+    try:
+        yield bot, plots
+    finally:
+        engine.dispose()
+
+
+def tap(bot, reply, label):
+    callback = next(b.callback for b in reply.buttons if b.label == label)
+    return bot.handle("123", callback=callback)
+
+
+def start(bot):
+    consent = tap(bot, bot.handle("123", text="/start"), "বাংলা")
+    first = tap(bot, consent, "হ্যাঁ, রাজি")
+    prompt = tap(bot, first, "বাংলায় কথা বলুন")
+    assert "Groq" in prompt.text and not bot.voice_enabled("123")
+    tap(bot, prompt, "হ্যাঁ, ভয়েস চালু করুন")
+    assert bot.voice_enabled("123") and not bot.voice_enabled("999")
+
+
+def test_voice_consent_readback_and_fallback(diary):
+    bot, plots = diary
+    start(bot)
+    uncertain = bot.hear("123", "ভুল", True)
+    assert "/work" in bot.handle("123", text="/help").text
+    assert "ঠিক শুনেছি" in uncertain.text
+    tap(bot, uncertain, "আবার বলব")
+    assert "মেয়াদ" in tap(bot, uncertain, "হ্যাঁ, ব্যবহার করুন").text
+    for word in ["গোসাবা", "আমন", "বোরো", "১২ নভেম্বর ২০২৪"]:
+        heard = bot.hear("123", word, False)
+        reply = tap(bot, heard, "হ্যাঁ, ব্যবহার করুন")
+    assert not plots and "বোরো ধান" in reply.text
+    assert not bot.hear("123", "/forget", False).text.startswith("আপনি কি")
+    tap(bot, reply, "হ্যাঁ, খাতায় রাখুন")
+    assert len(plots) == 1 and plots[0].name == "আমন" and plots[0].sowing_date == "2024-11-12"
+    ask = tap(bot, bot.hear("123", "আজ কি দেখবো?", True), "হ্যাঁ, ব্যবহার করুন")
+    assert "IRRI" in ask.text and "https" not in spoken_reply(ask.text)
+    bot.handle("123", text="/text")
+    assert not bot.voice_enabled("123")
+    assert "IRRI" in bot.handle("123", text="আজ কী দেখব?").text
+    assert normalize("আমন", "crop") == "আমন ধান"
+    assert normalize("আমন", "name") == "আমন"
+
+
+def test_audio_failures_and_silence(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(audio.SpeechError):
+        audio.prepare(b"bad")
+    with pytest.raises(audio.SpeechError):
+        audio.prepare(audio.encode(bytes(44100)))
+    with pytest.raises(audio.SpeechError):
+        audio.encode(bytes(25 * 44100))
+    noisy = audio.encode(random.Random(42).randbytes(44100))
+
+    def fail(*args, **kwargs):
+        raise httpx.ReadTimeout("synthetic")
+
+    monkeypatch.setattr(httpx, "post", fail)
+    with pytest.raises(audio.SpeechError):
+        audio.transcribe(noisy, "test")
+
+    def response(*args, **kwargs):
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", "https://test.invalid"),
+            json={"text": "ধান", "segments": [{"avg_logprob": -1, "no_speech_prob": 0.1}]},
+        )
+
+    monkeypatch.setattr(httpx, "post", response)
+    assert audio.transcribe(noisy, "test").uncertain
+    assert not list(tmp_path.iterdir())
+
+
+def test_telegram_voice_transport(diary, monkeypatch):
+    from aiogram import Bot, Dispatcher
+    from aiogram.types import Update
+
+    bot, _ = diary
+    start(bot)
+    sent = []
+    buffers = []
+
+    async def download(self, file, destination, timeout):
+        buffers.append(destination)
+        destination.write(b"synthetic")
+        if len(buffers) == 3:
+            raise TimeoutError()
+
+    async def capture(self, method, **kwargs):
+        sent.append(method)
+
+    async def feed():
+        async with Bot("123456:dummy").context() as client:
+            dispatcher = Dispatcher()
+            dispatcher.include_router(telegram.diary_router(bot))
+            update = Update.model_validate(
+                {
+                    "update_id": 1,
+                    "message": {
+                        "message_id": 5,
+                        "date": 1700000000,
+                        "from": {"id": 123, "is_bot": False, "first_name": "Test"},
+                        "chat": {"id": 123, "type": "private"},
+                        "voice": {"file_id": "v", "file_unique_id": "one", "duration": 1},
+                    },
+                },
+                context={"bot": client},
+            )
+            await dispatcher.feed_update(client, update)
+
+    monkeypatch.setattr(Bot, "download", download)
+    monkeypatch.setattr(Bot, "__call__", capture)
+    monkeypatch.setattr(
+        telegram,
+        "get_settings",
+        lambda: SimpleNamespace(asr_backend="groq", tts_backend="piper", groq_api_key="dummy"),
+    )
+    monkeypatch.setattr(audio, "transcribe", lambda *_: audio.Transcript("গোসাবা", True))
+    monkeypatch.setattr(audio, "speak", lambda _: b"audio")
+    asyncio.run(feed())
+    assert buffers[-1].closed and "গোসাবা" in sent[-1].caption and sent[-1].reply_markup
+
+    def fail(*args):
+        raise audio.SpeechError()
+
+    monkeypatch.setattr(audio, "transcribe", fail)
+    asyncio.run(feed())
+    assert buffers[-1].closed and "আবার" in sent[-1].text
+    asyncio.run(feed())
+    assert buffers[-1].closed and "লিখুন" in sent[-1].text
+    bot.handle("123", text="/text")
+    asyncio.run(feed())
+    assert len(buffers) == 3 and "/voice" in sent[-1].text
+
+
+def test_reply_budget_and_text_fallback(monkeypatch):
+    msg = SimpleNamespace(answer=AsyncMock(), answer_voice=AsyncMock())
+    monkeypatch.setattr(telegram, "get_settings", lambda: SimpleNamespace(tts_backend="piper"))
+    monkeypatch.setattr(audio, "speak", lambda text: b"ogg")
+    asyncio.run(telegram.send_reply(msg, Reply("এক\nদুই\nতিন"), voice=True))
+    assert len(msg.answer_voice.await_args.kwargs["caption"].splitlines()) <= 2
+    msg.answer.assert_awaited_once()
+
+    def fail(text):
+        raise audio.SpeechError()
+
+    monkeypatch.setattr(audio, "speak", fail)
+    asyncio.run(telegram.send_reply(msg, Reply("প্রশ্ন"), voice=True))
+    assert msg.answer.await_args.args[0] == "প্রশ্ন"
+
+
+@pytest.mark.skipif(os.getenv("RUN_SPEECH_LIVE") != "1", reason="Synthetic Groq test is opt-in")
+def test_synthetic_voice_round_trip(diary):
+    bot, plots = diary
+    start(bot)
+    for name in ("village", "plot", "crop", "day", "question"):
+        clip = (Path(__file__).parent / "fixtures" / "bengali" / f"{name}.ogg").read_bytes()
+        result = audio.transcribe(clip, get_settings().groq_api_key)
+        preview = bot.hear("123", result.text, result.uncertain)
+        print(name, result.text)
+        reply = tap(bot, preview, "হ্যাঁ, ব্যবহার করুন")
+        if name == "day":
+            assert not plots
+            tap(bot, reply, "হ্যাঁ, খাতায় রাখুন")
+            assert plots[0].village == clean("গোসাবা") and plots[0].name == "উত্তরের জমি"
+            assert plots[0].crop == "আমন ধান"
+        if name == "question":
+            assert "IRRI" in reply.text
+        voice = audio.speak(spoken_reply(reply.text))
+        with wave.open(io.BytesIO(audio.prepare(voice))) as wav:
+            assert wav.getframerate() == 16000 and wav.getnchannels() == 1
+            print(len(voice), wav.getnframes() / 16000)
+            assert len(voice) <= 50000 and wav.getnframes() <= 25 * 16000

@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DemoScheduler } from "./demo-scheduler";
 import { FarmerStories } from "./farmer-stories";
 import {
@@ -15,6 +15,8 @@ import {
   Globe2,
   Leaf,
   PencilLine,
+  Play,
+  Pause,
   ShieldCheck,
 } from "lucide-react";
 import { FieldMotion } from "./field-motion";
@@ -25,6 +27,42 @@ const telegramUsername = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME?.trim() ?
 const telegramLink = /^[a-z][a-z0-9_]{4,31}$/i.test(telegramUsername)
   ? `https://t.me/${telegramUsername}?start=website`
   : null;
+
+// Peak levels measured from the approved five-second Bengali clip.
+const peaks = [4,18,30,16,15,22,20,25,11,25,15,24,17,9,4,4,4,16,31,22,
+  26,15,28,19,22,21,4,4,24,26,22,20,13,17,30,17,9,20,17,4];
+
+function VoiceSample({ english }: { english: boolean }) {
+  const ref = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const label = playing ? (english ? "Pause" : "থামান") : (english ? "Listen in Bengali" : "বাংলায় শুনুন");
+  return (
+    <figure className={styles.sample}>
+      <audio ref={ref} src="/diary-bn.mp3" preload="none"
+        onPlaying={() => setPlaying(true)} onPause={() => setPlaying(false)}
+        onEnded={() => { setPlaying(false); setElapsed(0); }}
+        onTimeUpdate={e => setElapsed(e.currentTarget.currentTime)} />
+      <button type="button" onClick={() => {
+        const audio = ref.current;
+        if (!audio) return;
+        setFailed(false);
+        if (audio.paused) audio.play().catch(() => setFailed(true));
+        else audio.pause();
+      }}>
+        <span>{playing ? <Pause size={17} aria-hidden /> : <Play size={17} aria-hidden />}</span>
+        {label}
+        <span className={styles.wave} aria-hidden>
+          {peaks.map((height, i) => <i key={i} style={{height,opacity: i < elapsed / 5.4 * peaks.length ? 1 : 0.3}} />)}
+        </span>
+        <small aria-hidden>{new Intl.NumberFormat(english ? "en" : "bn", {minimumIntegerDigits:2}).format(Math.ceil(Math.max(0,5-elapsed)))}s</small>
+      </button>
+      <figcaption>{english ? "“Welcome to Foshol Khata. What crop did you plant on your plot?”" : "“ফসল খাতায় স্বাগতম। আপনার জমিতে কোন ফসল লাগিয়েছেন?”"}</figcaption>
+      {failed && <a href="/diary-bn.mp3">{english ? "Open audio" : "অডিও খুলুন"}</a>}
+    </figure>
+  );
+}
 
 function TestimonialCard({
   quote,
@@ -147,6 +185,11 @@ export default function Home() {
   ];
   const questions = [
     [
+      t("কথা বলে কীভাবে লিখব?", "How do I use voice notes?"),
+      t("টেলিগ্রামে বাংলা বেছে নিয়ে /voice লিখুন। অনুমতি দিয়ে ৩০ সেকেন্ডের মধ্যে বলুন। কথাটি মিলিয়ে নিন। শুধু লিখতে /text দিন।",
+        "Choose Bengali in Telegram and type /voice. After opting in, send a voice note of up to 30 seconds and check the transcript. Type /text to switch back."),
+    ],
+    [
       t("আজই কি আমার জমির খবর রাখা যাবে?", "Can I record my own plots today?"),
       telegramLink
         ? t(
@@ -256,6 +299,7 @@ export default function Home() {
                 "See the season unfold one entry at a time, from planting to the first signs of growth.",
               )}
             </p>
+            <VoiceSample english={english} />
             <p className={styles.consent}>
               <ShieldCheck size={21} aria-hidden />
               {t(

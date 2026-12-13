@@ -1,4 +1,9 @@
 # Environment & secrets
+runtime.env
+*.db-*
+*.sqlite-*
+*.pem
+*.key
 .env
 .env.*
 !.env.example
@@ -6,6 +11,7 @@ web/.env*
 !web/.env.example
 
 # Python
+.voices/
 .venv/
 venv/
 __pycache__/
