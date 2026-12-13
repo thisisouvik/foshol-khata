@@ -14,14 +14,18 @@ import {
   CircleCheck,
   Globe2,
   Leaf,
-  Mic,
+  PencilLine,
   ShieldCheck,
-  Sprout,
 } from "lucide-react";
 import { FieldMotion } from "./field-motion";
 import styles from "./landing.module.css";
 
 const email = "souvikmandals10@gmail.com";
+const telegramUsername = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME?.trim() ?? "";
+const telegramLink = /^[a-z][a-z0-9_]{4,31}$/i.test(telegramUsername)
+  ? `https://t.me/${telegramUsername}?start=website`
+  : null;
+
 function TestimonialCard({
   quote,
   name,
@@ -55,6 +59,7 @@ export default function Home() {
   const demo = t("ডেমোর সময় বাছুন", "Schedule a demo");
   const contact = t("যোগাযোগ", "Contact");
   const example = t("খাতার নমুনা দেখুন", "View sample diary");
+  const start = t("টেলিগ্রামে খাতা খুলুন", "Open diary in Telegram");
 
   useEffect(() => {
     function restoreLanguage() {
@@ -71,7 +76,7 @@ export default function Home() {
   useEffect(() => {
     document.documentElement.lang = english ? "en" : "bn";
     document.title = english
-      ? "Foshol Khata · Voice crop diary"
+      ? "Foshol Khata · Crop diary"
       : "ফসল খাতা · Foshol Khata";
   }, [english]);
 
@@ -85,24 +90,24 @@ export default function Home() {
 
   const steps = [
     [
-      t("জমির খবর বলুন", "Speak in Bengali"),
+      t("নিজের ভাষায় জমির খবর দিন", "Enter your plot details"),
       t(
-        "জমির নাম আর কী চাষ করছেন, মুখে বলুন।",
-        "Name your plot and say what you planted in a voice note.",
+        "গ্রাম, জমির নাম, ফসল আর বোনা বা রোপণের তারিখ লিখুন।",
+        "Enter your village, plot name, crop, and sowing or planting date.",
       ),
     ],
     [
       t("মিলিয়ে খাতায় রাখুন", "Check the details"),
       t(
-        "খাতায় তোলার আগে শুনে নিন। ভুল থাকলে শুধরে দিন।",
-        "Listen to the entry and correct anything you need to before saving.",
+        "খাতায় তোলার আগে পড়ে নিন। ভুল থাকলে শুধরে দিন।",
+        "Review the details and correct anything before saving.",
       ),
     ],
     [
-      t("পরে কী হলো, জানান", "Follow the crop"),
+      t("পরে খাতা খুলে দেখুন", "Find your plots later"),
       t(
-        "আগের কাজের তারিখ দেখে আজকের খবর যোগ করুন।",
-        "Look up the last visit and add what changed today.",
+        "আমার খাতা খুলে জমির খবর দেখুন বা সংশোধন করুন।",
+        "Open My Diary to see or correct a saved plot.",
       ),
     ],
   ];
@@ -143,10 +148,12 @@ export default function Home() {
   const questions = [
     [
       t("আজই কি আমার জমির খবর রাখা যাবে?", "Can I record my own plots today?"),
-      t(
-        "এখন নমুনা খাতা দেখতে ও ডেমো চাইতে পারেন। এখানে ব্যক্তিগত জমির তথ্য নেওয়া হয় না।",
-        "For now you can explore a sample and request a demo. This preview collects no plot records.",
-      ),
+      telegramLink
+        ? t(
+            "টেলিগ্রামে ফসল খাতা খুলুন। বাংলা বা ইংরেজি বেছে নিয়ে অনুমতি দেওয়ার পরে জমির তথ্য লিখে রাখতে পারবেন।",
+            "Open the Telegram bot, choose Bengali or English and give consent to save your plot details.",
+          )
+        : t("এখানে খাতার নমুনা দেখতে পারবেন।", "You can explore a sample diary on this page."),
     ],
     [
       t(
@@ -154,15 +161,15 @@ export default function Home() {
         "Which languages will the diary understand?",
       ),
       t(
-        "প্রথম সংস্করণে টেলিগ্রামে বাংলায় কথা বলে বা লিখে খবর দেওয়া যাবে।",
-        "The first Telegram version is designed for Bengali voice notes and text. This website is available in English and Bengali.",
+        "টেলিগ্রামে প্রথমেই বাংলা বা ইংরেজি বেছে নিন। পরে ভাষা বদলাতে /language লিখুন।",
+        "Choose Bengali or English when you start the bot. Type /language to switch at any time.",
       ),
     ],
     [
       t("খাতায় ভুল হলে কী করব?", "What if a note is wrong?"),
       t(
-        "প্রতিটি খবর রাখার আগে শুনে মিলিয়ে নেওয়া আর পরে বদলানো বা মুছে দেওয়ার সুবিধা থাকবে।",
-        "The diary is designed to read entries back for confirmation and let you correct or delete them later.",
+        "তথ্য রাখার আগে দেখে নিন। পরে আমার খাতা থেকে সংশোধন করতে পারবেন।",
+        "Review each entry before saving. Open My Diary to correct it later.",
       ),
     ],
   ];
@@ -174,9 +181,7 @@ export default function Home() {
       </a>
       <header className={styles.header}>
         <a className={styles.wordmark} href="#top">
-          <span className={styles.brandMark}>
-            <Sprout size={22} aria-hidden />
-          </span>
+          <span className={styles.brandMark} aria-hidden />
           {brand}
         </a>
         <nav
@@ -208,16 +213,19 @@ export default function Home() {
             </h1>
             <p className={styles.heroDescription}>
               {t(
-                "বাংলায় বলুন। জমির কাজ আর ফসলের খবর এক জায়গায় রাখুন।",
-                "A voice diary for Bengal’s farmers. Keep planting dates, fieldwork and crop updates together, plot by plot.",
+                "টেলিগ্রামে বাংলা বা ইংরেজিতে জমির তথ্য লিখে রাখুন। ফসল আর রোপণের তারিখ পরে খুঁজে পাবেন।",
+                "Keep a crop diary in Bengali or English on Telegram. Save your plots, crops and planting dates for later.",
               )}
             </p>
-            <a className={styles.heroAction} href="#diary-example">
-              {example}
-              <span className={styles.actionIcon}>
-                <ArrowDown size={20} aria-hidden />
-              </span>
-            </a>
+            <div className={styles.heroLinks}>
+              <a className={styles.heroAction} href={telegramLink ?? "#diary-example"}>
+                {telegramLink ? start : example}
+                <span className={styles.actionIcon}>
+                  {telegramLink ? <ArrowUpRight size={20} aria-hidden /> : <ArrowDown size={20} aria-hidden />}
+                </span>
+              </a>
+              {telegramLink && <a className={styles.heroSecondary} href="#diary-example">{example}</a>}
+            </div>
           </div>
           <FieldMotion english={english} />
         </section>
@@ -226,7 +234,7 @@ export default function Home() {
           <h2>{how}</h2>
           <ol className={styles.steps}>
             {steps.map(([title, text], index) => {
-              const Icon = [Mic, CircleCheck, BookOpen][index];
+              const Icon = [PencilLine, CircleCheck, BookOpen][index];
               return (
                 <li key={title}>
                   <span className={styles.stepIcon}>
@@ -312,6 +320,18 @@ export default function Home() {
               <p>{answer}</p>
             </details>
           ))}
+          {telegramLink && (
+            <details>
+              <summary>{t("টেলিগ্রাম অ্যাপ না থাকলে কী করব?", "How do I get Telegram?")}</summary>
+              <p>
+                {t("টেলিগ্রাম ইনস্টল করে ফোন নম্বর দিয়ে অ্যাকাউন্ট খুলুন। তারপর ফসল খাতা খুলে Start চাপুন।", "Install Telegram and sign in with your phone number. Then open the diary and tap Start.")}
+                {" "}
+                <a href="https://telegram.org/apps">{t("টেলিগ্রাম ডাউনলোড", "Download Telegram")}</a>
+                {" · "}
+                <a href={telegramLink}>{start}</a>
+              </p>
+            </details>
+          )}
         </section>
         <DemoScheduler t={t} email={email} />
       </main>
@@ -320,15 +340,13 @@ export default function Home() {
           <div className={styles.footerGrid}>
             <div className={styles.identity}>
               <a className={styles.wordmark} href="#top">
-                <span className={styles.brandMark}>
-                  <Sprout size={23} aria-hidden />
-                </span>
+                <span className={styles.brandMark} aria-hidden />
                 {brand}
               </a>
               <p>
                 {t(
-                  "বাংলায় বলে রাখুন জমির কাজ, ফসলের খবর আর প্রতিটি মরসুমের অভিজ্ঞতা।",
-                  "A Bengali voice diary for the work, observations and harvests of each season.",
+                  "বাংলা বা ইংরেজিতে রাখুন জমি, ফসল আর রোপণের তারিখের হিসাব।",
+                  "A diary for your plots, crops and planting dates in Bengali and English.",
                 )}
               </p>
             </div>

@@ -85,13 +85,11 @@
 }
 
 .brandMark {
-  display: grid;
   width: 2.25rem;
+  flex: none;
   aspect-ratio: 1;
-  place-items: center;
   border-radius: 50%;
-  background-color: var(--forest);
-  color: var(--cloud);
+  background: url("/brand.png") center / cover;
 }
 
 .navigation a {
@@ -180,6 +178,23 @@
 
 .landing .heroAction:hover {
   background-color: var(--leaf);
+}
+
+.heroLinks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.heroSecondary {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 3rem;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 0.25rem;
 }
 
 .actionIcon {
@@ -581,6 +596,12 @@
   padding-bottom: 1.5rem;
   line-height: 1.7;
 }
+
+.faq p a {
+  color: var(--forest);
+  text-decoration: underline;
+  text-underline-offset: 0.25rem;
+}
 .footer {
   background: #162f24;
   color: var(--cloud);
@@ -629,8 +650,7 @@
   color: #ffde81;
 }
 .footer .brandMark {
-  background: #f1cb69;
-  color: var(--forest);
+  box-shadow: 0 0 0 1px #f1cb6999;
 }
 .footer .identity p {
   max-width: 16rem;

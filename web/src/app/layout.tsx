@@ -28,7 +28,7 @@ const notoSerifBengali = localFont({
 export const metadata: Metadata = {
   title: "ফসল খাতা · Foshol Khata",
   description:
-    "ফসল খাতা বাংলায় আপনার জমির কাজ আর ফসলের খবর মনে রাখে।",
+    "ফসল খাতা বাংলা ও ইংরেজিতে আপনার জমির কাজ আর ফসলের খবর মনে রাখে।",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
