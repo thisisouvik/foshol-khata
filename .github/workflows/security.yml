@@ -1,0 +1,33 @@
+name: Security
+on:
+  workflow_call:
+  schedule:
+    - cron: '18 3 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.12.5'
+      - name: Detect committed credentials
+        run: docker run --rm -v "$PWD/.git:/repo/.git:ro" ghcr.io/gitleaks/gitleaks@sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854 git --redact --no-banner /repo
+      - name: Check Python security rules
+        run: uv run --locked ruff check app --select S --ignore S101
+      - name: Audit Python runtime
+        run: |
+          uv export --locked --no-dev --no-emit-project --no-hashes --output-file /tmp/runtime.txt >/dev/null
+          uvx pip-audit --no-deps --disable-pip -r /tmp/runtime.txt
+      - name: Audit web runtime
+        run: npm --prefix web audit --omit=dev --audit-level=high

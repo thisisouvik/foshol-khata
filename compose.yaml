@@ -1,0 +1,59 @@
+name: foshol-khata
+x-backend: &backend
+  image: ${IMAGE_BASE:-ghcr.io/thisisouvik/foshol-khata}-backend:${RELEASE:?Specify a tested commit SHA}
+  environment:
+    DATABASE_URL: sqlite:////data/foshol.db
+    DEMO_MODE: "false"
+  volumes:
+    - diary:/data
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+services:
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+  api:
+    <<: *backend
+    restart: unless-stopped
+    env_file: ${RUNTIME_ENV:-runtime.env}
+    ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=4)"]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+  telegram:
+    <<: *backend
+    restart: unless-stopped
+    env_file: ${RUNTIME_ENV:-runtime.env}
+    volumes:
+      - diary:/data
+      - voice:/srv/.voices
+    command: ["sh", "-ec", "python -m app.speech.install && exec python -m app.channels.telegram --heartbeat /tmp/diary-ready"]
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from pathlib import Path; import time; assert time.time()-Path('/tmp/diary-ready').stat().st_mtime < 300"]
+      interval: 30s
+      timeout: 6s
+      retries: 6
+  web:
+    image: ${IMAGE_BASE:-ghcr.io/thisisouvik/foshol-khata}-web:${RELEASE:?Specify a tested commit SHA}
+    restart: unless-stopped
+    ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1))"]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+volumes:
+  diary:
+  voice:
