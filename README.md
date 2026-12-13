@@ -2,21 +2,44 @@
   <img src="https://www.buildathon.studio1hq.com/brand-kit/readme-banner.jpg" alt="Buildathon 2026 by Studio1" width="100%" />
 </p>
 
-<h1 align="center">Project name</h1>
+<p align="center">
+  <img src="web/public/brand.png" alt="Foshol Khata logo" width="84" height="84" />
+</p>
 
-<p align="center">One line: what you built and who it is for.</p>
+<h1 align="center">ফসল খাতা · Foshol Khata</h1>
+
+<p align="center">
+  A bilingual (Bengali &amp; English) crop diary and field advisor for West Bengal smallholder farmers, built on Geniffy memory.
+</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Buildathon-2026-2f8cff?style=flat-square" alt="Buildathon 2026" />
-  <img src="https://img.shields.io/badge/Problem%20statement-PS--0X-f26a1b?style=flat-square" alt="Problem statement" />
+  <img src="https://img.shields.io/badge/Problem%20statement-PS--04-f26a1b?style=flat-square" alt="Problem statement PS-04" />
   <img src="https://img.shields.io/badge/Memory-Geniffy-17b26a?style=flat-square" alt="Built with Geniffy" />
+  <img src="https://img.shields.io/badge/Telegram-@FosholKhatabot-26A5E4?style=flat-square&logo=telegram&logoColor=white" alt="Telegram @FosholKhatabot" />
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs&logoColor=white" alt="Next.js 16" />
+  <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19" />
+  <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Tailwind%20CSS-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS 4" />
+  <img src="https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+" />
+  <img src="https://img.shields.io/badge/FastAPI-0.168-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/aiogram-3-2CA5E0?style=flat-square&logo=telegram&logoColor=white" alt="aiogram 3" />
+  <img src="https://img.shields.io/badge/SQLite-SQLAlchemy%202%20%2B%20Alembic-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite with SQLAlchemy 2 and Alembic" />
 </p>
 
 <p align="center">
   <a href="#demo">Demo</a> ·
   <a href="#the-problem">Problem</a> ·
+  <a href="#what-we-built">What We Built</a> ·
+  <a href="#uniqueness-and-who-benefits">Uniqueness &amp; Impact</a> ·
   <a href="#how-geniffy-is-used">Geniffy</a> ·
-  <a href="#run-it-locally">Run it</a> ·
+  <a href="#how-it-works">Architecture &amp; Flow</a> ·
+  <a href="#tech-stack">Tech Stack</a> ·
+  <a href="#verification-and-testing">Verification</a> ·
+  <a href="#run-it-locally">Run It</a> ·
   <a href="#team">Team</a>
 </p>
 
@@ -24,111 +47,279 @@
 
 ## Demo
 
-| | |
+| Item | Status / Link |
 | --- | --- |
-| Video (3 minutes) | <link> |
-| Live app | <link> |
-| Slides (PDF) | [docs/slides.pdf](docs/slides.pdf) |
-| Problem statement | PS-0X · <title> ([all statements](https://www.buildathon.studio1hq.com/problem-statements)) |
+| Video (3 minutes) | Coming soon |
+| Live web app | Coming soon (local Next.js preview in [`web/`](web/)) |
+| Telegram diary bot | [`@FosholKhatabot`](https://t.me/FosholKhatabot) |
+| Slides (PDF) | Coming soon (target path: `docs/slides.pdf`) |
+| Problem statement | PS-04 · Personalized Farmer Advisory &amp; Crop Memory ([all statements](https://www.buildathon.studio1hq.com/problem-statements)) |
+| Product &amp; engineering docs | [`docs/README.md`](docs/README.md) · [`design.md`](design.md) · [`docs/implementation-phases.md`](docs/implementation-phases.md) |
+
+---
 
 ## The problem
 
-Who has this problem, what is broken today, and why it matters. Two or three sentences.
+- **Generic, plot-blind advice:** Radio programs, leaflets, and many advisory apps ignore each farmer's specific plot history, sowing date, past fieldwork, and cyclone exposure.
+- **No follow-through loop:** Existing tools answer a single question and stop, without tracking planned actions, verifying completion, or remembering outcomes across visits.
+- **No durable field &amp; damage record:** After cyclones like Amphan and Yaas in West Bengal, smallholders lacked dated, plot-level records (a CAG audit of Amphan relief noted gaps in damage assessment and beneficiary tracking).
+- **Language &amp; usability friction:** Most digital tools are text-heavy, English-first, and require repeated manual re-entry on shared low-end Android phones.
+
+---
 
 ## What we built
 
-What the product does, in plain words, and the two or three things a user can do with it.
+Foshol Khata combines a bilingual web landing experience with a memory-backed Telegram diary so farmers can record plots once, log planned and completed fieldwork, and receive guidance anchored in their own plot history.
+
+- **Bilingual Telegram Crop Diary ([`app/channels/telegram.py`](app/channels/telegram.py), [`app/orchestrator.py`](app/orchestrator.py)):**
+  - Supports **Bengali (`বাংলা`)** and **English** with instant mid-session switching (`/language`) persisted across restarts.
+  - Enforces explicit memory consent before saving any farmer data.
+  - Guides plot setup (`Village`, `Plot`, `Crop`, `Sowing or planting date`) with mandatory read-back confirmation before writing to Geniffy.
+  - Provides `/diary` to inspect saved plots and edit individual fields, `/plot` to add new plots, and two-step `/forget` to erase both Geniffy memory and local operational state.
+- **Plot-Aware Field Guide &amp; Work Ledger ([`app/advice/guide.py`](app/advice/guide.py), [`app/memory.py`](app/memory.py)):**
+  - Logs planned vs. completed fieldwork (`/work`, `/history`) per plot without overwriting original planned records.
+  - Answers water-check questions (`/ask`) using the plot's sowing date, latest completed work, earliest open plan, and cited public sources (IRRI eastern India rice guide, West Bengal IWD potato guide, and India ERSS emergency referral), while escalating unsupported dosage or missing-data requests to the local agriculture office / KVK.
+- **Geniffy Memory Boundary &amp; Operational Store ([`app/memory.py`](app/memory.py), [`app/db/store.py`](app/db/store.py)):**
+  - Isolates all Geniffy SDK and REST calls inside [`app/memory.py`](app/memory.py), using deterministic `foshol-<sha256>` external IDs for idempotent confirmation retries.
+  - Stores only pseudonymous farmer UUIDs, HMAC-SHA256 channel hashes, scoped consents, language preference, and pending deletion markers in SQLite via SQLAlchemy 2 and Alembic.
+- **Bilingual Next.js Landing Page &amp; Backend API ([`web/`](web/), [`app/main.py`](app/main.py)):**
+  - Editorial Bengali/English landing page featuring custom `Noto Sans Bengali`, `Noto Serif Bengali`, and `Instrument Serif` typography, an animated mustard-field hero with reduced-motion fallback, an interactive sample diary, a West Bengal district stories map, and deep links to `@FosholKhatabot`.
+  - FastAPI backend exposing `/healthz` and `DEMO_MODE` + `ADMIN_TOKEN` protected `/admin/...` routes ([`app/admin/inspector.py`](app/admin/inspector.py)).
+
+---
+
+## Uniqueness and who benefits
+
+### Who benefits
+
+- **West Bengal smallholder farmers (primary):** Stop repeating village, crop, and planting dates every session; get one clear, source-cited observation step per plot and keep a dated work history.
+- **Extension workers &amp; FPO coordinators (planned v0.2 dashboard):** Gain consented village-level visibility into who has open follow-ups, who is at risk, and dated farmer-reported post-cyclone damage logs.
+- **Relief &amp; advisory programs:** Receive structured, consent-scoped, farmer-confirmed timelines instead of fragmented post-event surveys.
+
+### What makes Foshol Khata unique
+
+| Capability | Typical advisory bots (e.g. outbound IVR / Q&amp;A) | Foshol Khata |
+| --- | --- | --- |
+| **Memory granularity** | Zone-level broadcasts or stateless Q&amp;A | Plot-level event memory (`Village`, `Plot`, `Crop`, `Sowing date`, `Work`) |
+| **Write integrity** | Logs raw prompts or model guesses | **Confirm-then-save:** writes only farmer-confirmed facts; bot replies are never saved |
+| **Planned vs. done** | Single-turn answers with no tracking | Tracks planned work separately and resolves open plans when reported complete |
+| **User control** | Opaque server profiles | Visible `My Diary` listing, inline field correction, and restart-safe two-step `/forget` |
+| **Identity privacy** | Phone numbers used as user keys | Pseudonymous `user_<uuid>` Geniffy spaces + HMAC-SHA256 hashed Telegram IDs |
+
+---
 
 ## How Geniffy is used
 
 | Step | What happens | Code |
 | --- | --- | --- |
-| Save | What we store in Geniffy, and when | [src/memory/](src/memory/) |
-| Return | The later session, or the other tool, that comes back | [file](path/to/file) |
-| Retrieve | How memory comes back: briefing(), context() or search() | [file](path/to/file) |
-| Continue | What the product does better because it remembers | [file](path/to/file) |
+| **Save** | After read-back confirmation, `save_plot()` and `save_work()` call `remember()` → `client.memories.add(messages=..., said_at=..., external_id=..., labels=...)` with deterministic `foshol-<sha256>` external IDs so retries never create duplicate entries. | [`app/memory.py`](app/memory.py) |
+| **Return** | On a new session or process restart, `OperationalStore` resolves the farmer via HMAC-SHA256 (`IDENTITY_HASH_SECRET`), restores language preference, and reloads saved plots/work with `list_plots()` and `list_work()` via `client.sources.list(...)`. | [`app/db/store.py`](app/db/store.py), [`app/memory.py`](app/memory.py) |
+| **Retrieve** | `recall()` queries `POST /v1/briefing` with `turn=true` (falling back to `context_view()` if needed); `context_view()` calls `client.context_full()`, and `search()` calls `client.search()` for memory lookup and verification. | [`app/memory.py`](app/memory.py), [`app/orchestrator.py`](app/orchestrator.py) |
+| **Continue** | `DiaryOrchestrator` and `guide.answer()` inject retrieved plot dates, completed work, and open plans into `/ask` replies, let `/history` close open plans without rewriting history, update plots on `/diary` edits, and call `forget()` (`client.forget_space()`) on `/forget`. | [`app/orchestrator.py`](app/orchestrator.py), [`app/advice/guide.py`](app/advice/guide.py) |
 
-- **Spaces:** one per user, or one shared project space
-- **Data:** test or consented data only, each user's memory kept separate, and "Forget me" supported
+- **Spaces:** One isolated Geniffy space per farmer (`user_<farmer_uuid>`), never raw phone numbers or Telegram IDs.
+- **Data:** Test/synthetic or explicitly consented data only; bot responses are never stored in memory; `/forget` records a pending deletion in SQLite and erases both the Geniffy space and local operational rows (retrying cleanly if interrupted).
+
+---
 
 ## Impact
 
-What changes for the user because of this project. Use a number if you can: time saved, steps removed, repeats avoided.
+- **Zero repeated onboarding:** Farmers enter plot details once and return across restarts without re-stating village, crop, or sowing dates.
+- **Idempotent reliability on unstable networks:** Deterministic `external_id` hashing prevents duplicate plot or work records when confirmations are retried.
+- **Auditable, grounded guidance:** Every Phase 4 water check cites its exact public guideline URL and separates confirmed work from open plans, while refusing unsupported chemical/dosage advice.
+
+---
 
 ## How it works
 
-![Architecture](docs/architecture.png)
+### System architecture
 
-A short note on the flow: frontend, backend, the model and Geniffy.
+```mermaid
+flowchart LR
+  Farmer["Farmer / Visitor"] --> Web["Next.js 16 Landing Page (web/)"]
+  Web -->|"Deep link (?start=website)"| TG["Telegram Bot (@FosholKhatabot)"]
+  Farmer -->|"Bengali / English chat & buttons"| TG
+
+  subgraph Backend["Python Backend (app/)"]
+    TGAdapter["Channel Adapter (app/channels/telegram.py)"]
+    API["FastAPI App & Admin Stubs (app/main.py, app/admin/inspector.py)"]
+    Orch["DiaryOrchestrator (app/orchestrator.py)"]
+    Guide["Curated Field Guide (app/advice/guide.py)"]
+    Store["OperationalStore (app/db/store.py)"]
+    Mem["Geniffy Boundary (app/memory.py)"]
+  end
+
+  TG --> TGAdapter --> Orch
+  Orch --> Guide
+  Orch --> Store --> SQLite[("SQLite + Alembic (identities, consent, deletions)")]
+  Orch --> Mem --> Geniffy[("Geniffy Cloud (user_<uuid> spaces)")]
+  Web -.->|"/healthz"| API
+```
+
+### User flow (Telegram diary)
+
+```mermaid
+flowchart TD
+  Start(["/start in @FosholKhatabot"]) --> Lang{"Choose Language (bn / en)"}
+  Lang --> Consent{"Memory Consent (Yes / Not now)"}
+  Consent -->|"Decline"| Wait["No Geniffy space or plot saved"]
+  Consent -->|"Accept"| HasPlots{"Has saved plots?"}
+  HasPlots -->|"No"| AddPlot["Plot Setup: Village -> Plot -> Crop -> Date"]
+  AddPlot --> Review["Read-back Preview"]
+  Review -->|"Confirm"| SavePlot["Save to Geniffy (user_<uuid>)"]
+  Review -->|"Cancel / Edit"| AddPlot
+  SavePlot --> Menu
+  HasPlots -->|"Yes"| Menu["Main Menu"]
+
+  Menu --> Diary["/diary: View or edit saved plot"]
+  Menu --> Ask["/ask: Plot-aware water check & cited guide"]
+  Menu --> Work["/work: Log Planned or Completed work"]
+  Menu --> History["/history: Check logs & mark open plan Done"]
+  Menu --> Forget["/forget: 2-step erase of Geniffy + SQLite"]
+```
+
+---
 
 ## Project structure
 
-```
+```text
 .
-├── README.md            # this file
-├── .env.example         # every key the app needs, no values
-├── .gitignore           # includes .env
-├── docs/
-│   ├── slides.pdf       # the Buildathon presentation template, filled in
-│   └── architecture.png # one diagram of how it works
-└── src/
-    ├── memory/          # the only code that talks to Geniffy
-    ├── app/             # UI, pages or bot handlers
-    └── server/          # API routes, agent logic, model calls
+├── README.md                         # Project overview, architecture, setup, and verification
+├── design.md                         # UI, typography, color tokens, and landing design spec
+├── .env.example                      # Environment variable template (no secrets)
+├── .gitignore                        # Excludes .env.local, .venv, SQLite DBs, and build caches
+├── pyproject.toml                    # Python 3.11+ project metadata, dependencies, pytest & ruff config
+├── uv.lock                           # Locked Python dependency tree
+├── alembic.ini                       # Alembic migration configuration
+├── app/
+│   ├── main.py                       # FastAPI entry point (/healthz and /admin router)
+│   ├── config.py                     # Typed Pydantic Settings with SecretStr credentials
+│   ├── memory.py                     # Single boundary talking to Geniffy SDK & REST briefing API
+│   ├── orchestrator.py               # Bilingual turn state machine shared across Telegram & tests
+│   ├── admin/inspector.py            # Protected /admin/... demo & inspector route stubs
+│   ├── advice/guide.py               # Curated Bengali/English rice & potato water-check guide
+│   ├── channels/telegram.py          # aiogram 3 private-chat bot adapter & long polling runner
+│   └── db/
+│       ├── models.py                 # SQLAlchemy models (Farmer, Identity, Consent, DiaryDeletion)
+│       ├── store.py                  # Transactional SQLite store with HMAC-SHA256 identity hashing
+│       └── migrations/               # Alembic environment and versions (0001..0003)
+├── docs/                             # Modular product, architecture, UX, GTM, and phase docs
+│   ├── README.md                     # Documentation index
+│   ├── implementation-phases.md      # Phased build order & verification log
+│   ├── architecture.md               # System design, Geniffy patterns, data model, safety rules
+│   ├── idea.md                       # Problem statement, research evidence, personas, requirements
+│   ├── tech-stack.md                 # Stack choices, rationale, alternatives, cost plan
+│   └── ...                           # conversation-ux, ui-screens, testing-and-eval, risks, GTM, appendices
+├── kb/glossary_bn.yaml               # Bengali agricultural glossary for crop/symptom normalization
+├── eval/                             # Evaluation set workspace
+├── tests/                            # Pytest unit, store, orchestrator, guide, and live opt-in tests
+└── web/                              # Next.js 16 + shadcn/ui landing page & future inspector UI
+    ├── .env.example                  # Frontend env template (NEXT_PUBLIC_API_URL, bot username)
+    ├── components.json               # shadcn/ui configuration
+    ├── package.json                  # Next.js 16, React 19, Tailwind CSS 4, Lucide icons
+    ├── public/
+    │   ├── brand.png                 # Project logo mark
+    │   └── landing/                  # Mustard-field WebP/MP4 hero and West Bengal story photos
+    └── src/app/
+        ├── layout.tsx                # Local Bengali & Instrument Serif font setup + metadata
+        ├── page.tsx                  # Bilingual landing page with Telegram deep links
+        ├── field-motion.tsx          # Mustard-field motion controller with reduced-motion fallback
+        ├── demo-scheduler.tsx        # Interactive sample diary & demo request section
+        ├── farmer-stories.tsx        # Interactive West Bengal district stories map
+        └── west-bengal.json          # Simplified West Bengal district boundary coordinates
 ```
+
+---
+
+## Tech stack
+
+| Layer | Choice | Why it is used |
+| --- | --- | --- |
+| **Frontend framework** | Next.js 16 (App Router) + React 19 + TypeScript | Fast static/SSR landing page, localized font loading, and foundation for the upcoming Inspector &amp; v0.2 Worker Dashboard. |
+| **Styling &amp; UI** | Tailwind CSS 4 + `shadcn/ui` + Lucide icons | Accessible 48 px touch targets, dark-mode/high-contrast primitives, and rapid component composition. |
+| **Typography** | Local `Noto Sans Bengali`, `Noto Serif Bengali`, `Instrument Serif` | Crisp Bengali and English rendering with zero external font-CDN latency on low-bandwidth connections. |
+| **Backend API &amp; Bot** | Python 3.11+ · FastAPI · Uvicorn · `aiogram` 3 | Single-language backend unifying the HTTP API, Telegram long-polling adapter, and Geniffy Python SDK. |
+| **Memory layer** | Geniffy (`geniffy` SDK 0.3 + `/v1/briefing` REST) | Isolated per-farmer spaces (`user_<uuid>`), structured plot/work sources, semantic search, context synthesis, correction, and `forget_space`. |
+| **Operational DB** | SQLite + SQLAlchemy 2 + Alembic | Zero-setup transactional persistence for hashed Telegram identities, scoped consents, language choice, and restart-safe deletion state. |
+| **Validation &amp; Config** | Pydantic v2 + `pydantic-settings` (`SecretStr`) | Strict environment loading (`.env`, `.env.local`) that prevents accidental secret leakage in logs or tracebacks. |
+| **Quality &amp; Tooling** | `uv` · `pytest` · `ruff` · ESLint | Reproducible dependency locking, fast unit/integration tests, and automated linting across Python and TypeScript. |
+
+---
+
+## Verification and testing
+
+### Verification links &amp; artifacts
+
+- **Phased verification log:** [`docs/implementation-phases.md`](docs/implementation-phases.md) (Phases 1–3 verified; Phase 4 ready for phone testing).
+- **Live Telegram bot:** [`https://t.me/FosholKhatabot`](https://t.me/FosholKhatabot)
+- **Automated backend suite (`uv run pytest`):**
+  - [`tests/test_app_and_memory.py`](tests/test_app_and_memory.py) — FastAPI `/healthz`, `DEMO_MODE`/`ADMIN_TOKEN` guards, and memory boundary contracts.
+  - [`tests/test_operational_store.py`](tests/test_operational_store.py) — HMAC-SHA256 identity resolution, consent scoping, and pending deletion persistence.
+  - [`tests/test_memory.py`](tests/test_memory.py) — Geniffy adapter idempotency, REST briefing fallback, and error isolation.
+  - [`tests/test_orchestrator.py`](tests/test_orchestrator.py) — Bilingual Bengali/English onboarding, read-back confirmation, `/diary` edits, and two-step `/forget`.
+  - [`tests/test_field.py`](tests/test_field.py) — Curated water-check matching, planned vs. completed work history, dosage refusal, and emergency referral.
+- **Opt-in live integration tests (against real Geniffy using disposable synthetic spaces):**
+  - [`tests/test_geniffy_live.py`](tests/test_geniffy_live.py) — Write, wait for learning, `recall()`, `context_view()`, cross-farmer isolation, `correct()`, and `forget()`.
+  - [`tests/test_telegram_diary_live.py`](tests/test_telegram_diary_live.py) — Full Bengali diary onboarding, edit, work logging, water-check query, and erasure against live Geniffy.
+- **Cited field guide references (Phase 4):**
+  - Rice water check: [IRRI Rice Knowledge Bank — Eastern India Water Management](https://rkb-odisha.in/wp-content/uploads/2024/09/good-water-management-practices-english.pdf)
+  - Potato waterlogging check: [West Bengal IWD ESMF (p. 184)](https://www.wbiwd.gov.in/uploads/Final_ESMF_WBMIFMP.pdf#page=197)
+  - Emergency poisoning/illness referral: [India Emergency Response Support System (ERSS)](https://www.mha.gov.in/emergency-response-support-system-erss)
+
+### Run verification checks locally
+
+```powershell
+# Backend unit & integration tests (mocked Geniffy)
+uv run pytest
+
+# Opt-in live Geniffy round-trip acceptance tests
+$env:RUN_GENIFFY_LIVE = '1'
+uv run pytest -q tests/test_geniffy_live.py tests/test_telegram_diary_live.py
+Remove-Item Env:RUN_GENIFFY_LIVE
+
+# Backend linter
+uv run ruff check app tests
+
+# Frontend lint & production build
+npm.cmd --prefix web run lint
+npm.cmd --prefix web run build
+```
+
+---
 
 ## Run it locally
 
+### 1. Backend API (port `8000`)
+
 ```powershell
+git clone https://github.com/thisisouvik/foshol-khata.git
+cd foshol-khata
+
+if (!(Test-Path -LiteralPath '.env') -and !(Test-Path -LiteralPath '.env.local')) {
+    Copy-Item -LiteralPath '.env.example' -Destination '.env'
+}
+
 uv sync --locked
 uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
 ```
 
-To run the landing page, open a second PowerShell terminal at the repository root
-and run `npm.cmd --prefix web install` followed by `npm.cmd --prefix web run dev`.
+### 2. Landing page (port `3000`)
 
-### Phase 2 server settings
-
-The backend reads `.env` and `.env.local` in the repository root. Values in
-`.env.local` override `.env`, and environment variables set in the shell override
-both files. If neither file exists, create `.env` from the template.
+Open a second PowerShell terminal at the repository root:
 
 ```powershell
-if (!(Test-Path -LiteralPath '.env') -and !(Test-Path -LiteralPath '.env.local')) {
-    Copy-Item -LiteralPath '.env.example' -Destination '.env'
+if (!(Test-Path -LiteralPath 'web\.env.local')) {
+    Copy-Item -LiteralPath 'web\.env.example' -Destination 'web\.env.local'
 }
+
+npm.cmd --prefix web install
+npm.cmd --prefix web run dev
 ```
 
-| Setting | Where to get it |
-| --- | --- |
-| `GENIFFY_API_KEY` | Sign in to the [Geniffy app](https://geniffy.com/app), open **API keys**, and create a key for the local backend. Copy it into your root environment file when shown. [Geniffy key instructions](https://docs.geniffy.com/keys-and-spaces) |
-| `IDENTITY_HASH_SECRET` | Run `uv run python -c "import secrets; print(secrets.token_hex(32))"` in your own terminal. Paste the result into your root environment file and keep it stable so the same messaging identity can be found after a restart. |
-and a mocked Geniffy transport. When ready to authorize the live acceptance check,
-set `$env:RUN_GENIFFY_LIVE = '1'` and run
-`uv run pytest -q tests/test_geniffy_live.py`. The test writes to a fresh synthetic
-farmer space, verifies isolation, corrects a plot fact, and erases that test space.
-Clear the opt-in flag afterward with `Remove-Item Env:RUN_GENIFFY_LIVE`.
+### 3. Telegram diary worker
 
-### Credentials for later phases
-
-| Setting | When needed | How to get it |
-| --- | --- | --- |
-| `TELEGRAM_BOT_TOKEN` | Phase 3 Telegram onboarding | In Telegram, open [@BotFather](https://t.me/BotFather), send `/newbot`, and follow the prompts for the bot name and username. Save the token it returns. [Telegram bot tutorial](https://core.telegram.org/bots/tutorial#obtain-your-bot-token) |
-| `GEMINI_API_KEY` | Optional future model integration. Phase 4 uses a curated field guide. | Sign in to **Google AI Studio**, open **API keys**, select your project, and choose **Create API key**. [Google AI Studio API keys](https://aistudio.google.com/apikey) |
-| `GROQ_API_KEY` | Optional Groq speech recognition in Phase 5 | Sign in to **Groq Console**, open **API Keys**, and create a key. [Groq Console API keys](https://console.groq.com/keys) |
-| `OPENROUTER_API_KEY` | Optional future model fallback | Sign in to **OpenRouter**, choose your workspace, open **API Keys**, and create a key. [OpenRouter API keys](https://openrouter.ai/settings/keys) |
-| `ADMIN_TOKEN` | Protected demo tools used in Phase 8 | Generate a separate random value with the same Python command as above. The admin routes also require `DEMO_MODE=true` when you intend to use them. |
-
-`DATABASE_URL`, `ASR_BACKEND`, `TTS_BACKEND`, `LOG_LEVEL`, and
-`NEXT_PUBLIC_API_URL` have local defaults in [the environment template](.env.example).
-The model fallbacks can be configured when needed.
-
-### Run the Telegram diary
-
-Keep `GENIFFY_API_KEY`, `IDENTITY_HASH_SECRET`, and `TELEGRAM_BOT_TOKEN` in a root
-environment file. From the repository root, verify the account, apply the SQLite
-migrations, and start the polling worker.
+Keep `GENIFFY_API_KEY`, `IDENTITY_HASH_SECRET`, and `TELEGRAM_BOT_TOKEN` in your root `.env` or `.env.local` (never committed). Then verify and start polling:
 
 ```powershell
 uv run python -m app.channels.telegram --check
@@ -136,63 +327,51 @@ uv run alembic upgrade head
 uv run python -m app.channels.telegram
 ```
 
-Use one polling worker per bot token. Put the verified bot's public username
-without `@` in `web/.env.local` as `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME`. Restart
-the frontend dev server or rebuild the production frontend to update the link.
-The token belongs in the backend environment file.
+Put the verified bot username (without `@`) in `web/.env.local` as `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` and restart `web` to activate the deep link on the landing page.
 
-In Telegram, tap **Start**, choose **বাংলা** or **English**, then accept or decline
-consent. Use `/language` to switch without losing a draft. The bot remembers
-the preference between sessions. `/diary` lists confirmed plots, `/plot` adds
-a plot, and `/forget` asks twice before removing the diary and local records.
-Unconfirmed answers stay in the running worker and can be resumed for up to
-30 minutes after the last turn.
+### Environment configuration
 
-### Phase 4 phone check
+| Setting | Purpose / Phase | Where to obtain |
+| --- | --- | --- |
+| `GENIFFY_API_KEY` | Phase 2+ memory storage | Create an API key in the [Geniffy app](https://geniffy.com/app) ([docs](https://docs.geniffy.com/keys-and-spaces)). |
+| `IDENTITY_HASH_SECRET` | Phase 2+ HMAC hashing of Telegram IDs | Generate locally: `uv run python -c "import secrets; print(secrets.token_hex(32))"`. |
+| `TELEGRAM_BOT_TOKEN` | Phase 3+ Telegram bot polling | Create a bot via [@BotFather](https://t.me/BotFather) (`/newbot`) ([tutorial](https://core.telegram.org/bots/tutorial#obtain-your-bot-token)). |
+| `GEMINI_API_KEY` | Optional future LLM routing | [Google AI Studio](https://aistudio.google.com/apikey). |
+| `GROQ_API_KEY` | Optional Phase 5 Bengali speech recognition | [Groq Console](https://console.groq.com/keys). |
+| `OPENROUTER_API_KEY` | Optional future model fallback | [OpenRouter API Keys](https://openrouter.ai/settings/keys). |
+| `ADMIN_TOKEN` &amp; `DEMO_MODE` | Phase 8 protected demo &amp; inspector endpoints | Generate a random hex secret; admin routes stay disabled unless `DEMO_MODE=true`. |
 
-Use synthetic plots with known planting dates. Try one rice plot and one potato
-plot. The demo assumes West Bengal and covers water checks only.
+Default local values for `DATABASE_URL`, `ASR_BACKEND`, `TTS_BACKEND`, `LOG_LEVEL`, and `NEXT_PUBLIC_API_URL` are provided in [`.env.example`](.env.example).
 
-1. Send `/work Check drainage`, choose a plot, select **Planned** and **Today**,
-   then confirm. Try cancelling another entry at the review screen.
-2. Send `/ask` and tap **What should I check today?** or type **আজ কী দেখব?**
-   Repeat for the other plot. Check the planting date, latest completed work,
-   earliest open plan and source link. A dosage question should lead to a referral.
-3. Send `/history` and select the first plot. Opening the history leaves a plan
-   open. Report completion, enter the actual date and confirm. Reopen history.
-4. Switch with `/language` and check that the saved wording is unchanged.
+### Phase 4 phone verification flow
 
-The guide matches a short list of questions and crop names. It gives observation
-steps only. It does not prescribe irrigation amounts, treatments or products.
-The rice check uses [IRRI's eastern India water management guide](https://rkb-odisha.in/wp-content/uploads/2024/09/good-water-management-practices-english.pdf).
-The potato check follows [West Bengal IWD, printed page 184](https://www.wbiwd.gov.in/uploads/Final_ESMF_WBMIFMP.pdf#page=197).
-These are paraphrased demo entries pending agronomist review. The emergency
-keyword shortcut points to [India's ERSS](https://www.mha.gov.in/emergency-response-support-system-erss).
+1. Send `/work Check drainage`, select a plot, choose **Planned** and **Today**, then confirm (and test cancelling a second entry at review).
+2. Send `/ask` and tap **What should I check today?** (or type **আজ কী দেখব?**) across two plots; verify the sowing date, latest completed work, earliest open plan, source URL, and dosage-question referral.
+3. Send `/history`, inspect the first plot (open plan remains open), report completion with an actual date, confirm, and reopen `/history`.
+4. Switch with `/language` and verify saved plot entries remain intact.
 
-## Tech stack
-
-| Layer | Choice |
-| --- | --- |
-| Frontend | |
-| Backend | |
-| AI model | |
-| Memory | Geniffy |
+---
 
 ## Team
 
 | Name | Role | GitHub |
 | --- | --- | --- |
-| | | |
-| | | |
-
-## Submission checklist
-
-- [ ] The demo shows save, return, retrieve and continue
-- [ ] Geniffy is used in the core flow, with links to the files above
-- [ ] The 3-minute video and the slides (PDF) are linked
-- [ ] `.env.example` is included and no keys are committed
-- [ ] The developer feedback form is submitted
+| Souvik Mandal | Full-stack, Geniffy memory, Telegram diary &amp; web UI | [@thisisouvik](https://github.com/thisisouvik) |
+| Teammate | Agronomy KB, voice evaluation &amp; product validation | TBD |
 
 ---
 
-<p align="center">Built at <a href="https://www.buildathon.studio1hq.com">Buildathon 2026</a> by Studio1 · Memory by <a href="https://geniffy.com">Geniffy</a></p>
+## Submission checklist
+
+- [x] Core codebase implements Save, Return, Retrieve, and Continue with Geniffy ([`app/memory.py`](app/memory.py), [`app/orchestrator.py`](app/orchestrator.py))
+- [x] Isolated per-farmer spaces (`user_<uuid>`) and two-step `/forget` erasure supported
+- [x] `.env.example` and `web/.env.example` included; no secrets or `.env.local` files committed
+- [ ] 3-minute demo video recorded and linked above
+- [ ] Live deployed app link and `docs/slides.pdf` added
+- [ ] Buildathon developer feedback form submitted
+
+---
+
+<p align="center">
+  Built at <a href="https://www.buildathon.studio1hq.com">Buildathon 2026</a> by Studio1 · Memory by <a href="https://geniffy.com">Geniffy</a>
+</p>
