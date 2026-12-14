@@ -16,6 +16,8 @@ function equal(a: string, b: string) {
 export async function POST(request: NextRequest) {
   const password = process.env.INSPECTOR_PASSWORD;
   const token = process.env.ADMIN_TOKEN;
+  if (process.env.VERCEL === "1" && (!process.env.INSPECTOR_API_URL ||
+      !process.env.INSPECTOR_ORIGIN?.startsWith("https://"))) return respond({}, 404);
   if (process.env.DEMO_MODE !== "true" || !password || password.length < 16 ||
       !token || password === token) return respond({error: "Inspector disabled"}, 404);
   if (request.headers.get("x-inspector") !== "1" ||

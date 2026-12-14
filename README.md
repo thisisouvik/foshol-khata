@@ -49,10 +49,10 @@
 
 | Item | Status / Link |
 | --- | --- |
-| Video (3 minutes) | Coming soon |
+| Video (3 minutes) | [Captioned rehearsal](output/diary-replay.mp4) · recorded bot text, simulated delivery, no audio |
 | Live web app | Coming soon (local Next.js preview in [`web/`](web/)) |
 | Telegram diary bot | [`@FosholKhatabot`](https://t.me/FosholKhatabot) |
-| Slides (PDF) | Coming soon (target path: `docs/slides.pdf`) |
+| Slides (PDF) | [Five-slide demo deck](output/pdf/foshol-khata.pdf) |
 | Problem statement | PS-04 · Personalized Farmer Advisory &amp; Crop Memory ([all statements](https://www.buildathon.studio1hq.com/problem-statements)) |
 | Product &amp; engineering docs | [`docs/README.md`](docs/README.md) · [`design.md`](design.md) · [`docs/implementation-phases.md`](docs/implementation-phases.md) |
 
@@ -142,7 +142,7 @@ flowchart LR
 
   subgraph Backend["Python Backend (app/)"]
     TGAdapter["Channel Adapter (app/channels/telegram.py)"]
-    API["FastAPI App & Admin Stubs (app/main.py, app/admin/inspector.py)"]
+    API["FastAPI App & Inspector (app/main.py, app/admin/inspector.py)"]
     Orch["DiaryOrchestrator (app/orchestrator.py)"]
     Guide["Curated Field Guide (app/advice/guide.py)"]
     Store["OperationalStore (app/db/store.py)"]
@@ -196,7 +196,7 @@ flowchart TD
 │   ├── config.py                     # Typed Pydantic Settings with SecretStr credentials
 │   ├── memory.py                     # Single boundary talking to Geniffy SDK & REST briefing API
 │   ├── orchestrator.py               # Bilingual turn state machine shared across Telegram & tests
-│   ├── admin/inspector.py            # Protected /admin/... demo & inspector route stubs
+│   ├── admin/inspector.py            # Protected /admin/... demo & inspector routes
 │   ├── advice/guide.py               # Curated Bengali/English rice & potato water-check guide
 │   ├── channels/telegram.py          # aiogram 3 private-chat bot adapter & long polling runner
 │   └── db/
@@ -213,7 +213,7 @@ flowchart TD
 ├── kb/glossary_bn.yaml               # Bengali agricultural glossary for crop/symptom normalization
 ├── eval/                             # Evaluation set workspace
 ├── tests/                            # Pytest unit, store, orchestrator, guide, and live opt-in tests
-└── web/                              # Next.js 16 + shadcn/ui landing page & future inspector UI
+└── web/                              # Next.js 16 + shadcn/ui landing page & inspector UI
     ├── .env.example                  # Frontend env template (NEXT_PUBLIC_API_URL, bot username)
     ├── components.json               # shadcn/ui configuration
     ├── package.json                  # Next.js 16, React 19, Tailwind CSS 4, Lucide icons
@@ -250,7 +250,7 @@ flowchart TD
 
 ### Verification links &amp; artifacts
 
-- **Phased verification log:** [`docs/implementation-phases.md`](docs/implementation-phases.md) (Phase 7 ready for phone testing).
+- **Phase 9:** [Evaluation results](eval_runs/2026-12-14.md) · [Demo and phone checklist](docs/demo-and-submission.md) · [Implementation phases](docs/implementation-phases.md)
 - **Live Telegram bot:** [`https://t.me/FosholKhatabot`](https://t.me/FosholKhatabot)
 - **Automated backend suite (`uv run pytest`):**
   - [`tests/test_app_and_memory.py`](tests/test_app_and_memory.py) — FastAPI `/healthz`, `DEMO_MODE`/`ADMIN_TOKEN` guards, and memory boundary contracts.
@@ -274,7 +274,7 @@ uv run pytest
 
 # Opt-in live Geniffy round-trip acceptance tests
 $env:RUN_GENIFFY_LIVE = '1'
-uv run pytest -q tests/test_geniffy_live.py tests/test_telegram_diary_live.py
+uv run pytest -q tests/test_geniffy_live.py tests/test_telegram_diary_live.py tests/test_demo_live.py
 Remove-Item Env:RUN_GENIFFY_LIVE
 
 # Backend linter
@@ -286,6 +286,10 @@ npm.cmd --prefix web run build
 ```
 
 ---
+
+## Deploy on Vercel
+
+Follow the [production setup and verification guide](docs/vercel.md). Import the **repository root** so Vercel reads [vercel.json](vercel.json). This deploys the Next.js site, a FastAPI container and one Telegram daemon. Production uses hosted PostgreSQL for operational data and Geniffy for confirmed records. The local SQLite setup remains available.
 
 ## Run it locally
 
@@ -313,7 +317,7 @@ if (!(Test-Path -LiteralPath 'web\.env.local')) {
     Copy-Item -LiteralPath 'web\.env.example' -Destination 'web\.env.local'
 }
 
-npm.cmd --prefix web install
+npm.cmd --prefix web ci
 npm.cmd --prefix web run dev
 ```
 
@@ -342,6 +346,57 @@ Put the verified bot username (without `@`) in `web/.env.local` as `NEXT_PUBLIC_
 | `ADMIN_TOKEN` &amp; `DEMO_MODE` | Phase 8 protected demo &amp; inspector endpoints | Generate a random hex secret; admin routes stay disabled unless `DEMO_MODE=true`. |
 
 Default local values for `DATABASE_URL`, `ASR_BACKEND`, `TTS_BACKEND`, `LOG_LEVEL`, and `NEXT_PUBLIC_API_URL` are provided in [`.env.example`](.env.example).
+
+### Phase 8 diary inspector
+
+The local preview uses a separate `inspector.db` and two fictional Geniffy spaces.
+It requires the configured Geniffy key and stable identity secret. It seeds rice
+and potato plots and dated field work, then runs the diary and water question
+through the orchestrator. No Telegram worker runs in this preview.
+
+Run in separate terminals from the project root after installing dependencies.
+
+```powershell
+# Terminal 1
+uv run python -m app.admin.preview
+
+# Terminal 2, once the API is listening
+npm --prefix web run build
+node --env-file=.env.inspector web/node_modules/next/dist/bin/next start web -H 127.0.0.1 -p 3080
+```
+
+Open [the inspector](http://127.0.0.1:3080/inspector) using this exact origin.
+Use only `INSPECTOR_PASSWORD` from the generated, git-ignored `.env.inspector`.
+Keep the distinct `ADMIN_TOKEN` on the server. Sessions last one hour.
+Select each diary, search for its plot name, read the briefing and expand a trace.
+The latest 50 turns show conversation and provider timing, source references
+and safety flags. Timing excludes Telegram transport and speech processing.
+Search and briefing depend on indexing. The timeline uses confirmed sources.
+
+Run `node --env-file=.env.inspector web/scripts/check-inspector.mjs` while both
+seeded diaries exist. Reset permanently removes the selected diary. To clean
+up, reset both before stopping the preview. Restarting it seeds missing diaries
+again. Keep the database until cleanup so the provider spaces remain reachable.
+
+#### Disposable Telegram test
+
+Delivery controls are disabled for the seeded diaries. To use a disposable
+Telegram chat, run the standard API and single worker with the same database,
+identity secret, `DEMO_MODE=true` and `DEMO_FARMER_IDS` JSON array of explicitly
+disposable internal farmer UUIDs. Resolve a known test chat locally with
+`OperationalStore.from_settings(get_settings()).find_farmer("telegram", test_chat_id)`.
+Apply `uv run alembic upgrade head` first. Configure the web server with
+`DEMO_MODE=true`, matching `ADMIN_TOKEN`, separate random `INSPECTOR_PASSWORD`
+(at least 16 characters), exact `INSPECTOR_ORIGIN` and private `INSPECTOR_API_URL`.
+Use loopback or HTTPS. Never use a public environment prefix for secrets.
+
+Grant reminders and save work to bring the earliest pending follow-up forward.
+For a **SIMULATED** alert, save a Gosaba plot and join the hosted drill with
+`/drill`. Both controls queue only the selected chat and respect quiet hours.
+The ordinary worker rechecks consent and eligibility before delivery. Verify
+that the second test diary is unchanged. Use the bot for farmer-confirmed
+corrections. Reset deletes both regular and practice data for the selected ID.
+If deletion fails, retry reset. Disable demo mode after the exercise.
 
 ### Phase 7 simulated cyclone drill
 
