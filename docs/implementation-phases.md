@@ -1,6 +1,6 @@
 # ফসল খাতা · Implementation phases
 
-**Status** · Phase 4 is ready for [owner testing in Telegram](../README.md#phase-4-phone-check). Phase 5 awaits approval.
+**Status** · Phase 7 is ready for [owner testing](../README.md#phase-7-simulated-cyclone-drill). Phase 8 awaits approval.
 
 This is the build order for the v0.1 demo. It starts with the nature-themed website, then builds the Bengali Telegram diary, its Geniffy memory loop, and the demo tools. See [design.md](../design.md) for the UI spec, [architecture.md](architecture.md) for system boundaries, and [roadmap-and-plan.md](roadmap-and-plan.md) for the broader event and release schedule.
 
@@ -50,11 +50,19 @@ The repository has a Next.js and shadcn scaffold in `web/`, a FastAPI app with `
 
 ## Phase 6 · Follow-ups and outcome memory
 
+**Implemented.** Opt in through `/reminders`. The single Telegram worker checks SQLite every minute. Jobs use the confirmed work ID and plot ID to retrieve the exact record from Geniffy. An answer changes the record only after confirmation. A worsening report directs the farmer to local support. The scheduler stores encrypted destinations until closure or cancellation. [Operations and failure handling](delivery.md)
+
 **Build.** Schedule a follow-up from a confirmed action. On return, recall the action, ask whether it happened and what changed, then record the farmer’s outcome. Persist delivery state across restarts. Apply quiet hours, a single unanswered reminder, and cancellation when a farmer deletes their diary.
 
 **Test and approve.** Confirm an action, restart the service, and advance the test clock to the due time. Check that one message arrives with the correct date and plot. Replay the job and check duplicate protection. Exercise the no-reply path, quiet hours, and deletion before delivery. Return in a new session and verify that the recorded outcome informs the next turn.
 
 ## Phase 7 · Simulated cyclone and damage flow
+
+**Implemented.** The bilingual Gosaba practice exercise runs through `/drill`.
+Private practice is self-initiated. Hosted injection requires a protected demo API
+and one-time enrollment. A single simulated event anchors the 48-hour follow-up
+and the report date. Exercise messages stay in text so the simulation label
+and sources remain visible. No live warning feed is connected.
 
 **Build.** Inject an explicitly simulated alert for the demo region, provide a plot-aware next step from appropriate source material, and follow up after the event to record a dated, farmer-confirmed damage report by plot.
 

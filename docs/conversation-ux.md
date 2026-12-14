@@ -79,7 +79,15 @@ FOLLOW-UP -> CHECK OUTCOME -> SAVE OUTCOME -> NEXT STEP
 
 Every `/start` offers **বাংলা** and **English** before requesting consent or
 resuming the diary. `/language` changes the interface while preserving the
-original consent language and the farmer's own words.
+original consent language and the farmer's own words. After the language
+choice, the bot shows a short feature guide above the consent question or
+current task. The first command in Telegram's menu is `/help`. It repeats
+the guide without discarding drafts or invalidating confirmation buttons.
+
+The public Telegram profile has Bengali and English descriptions plus a
+bilingual fallback. To publish a reviewed copy change to @FosholKhatabot,
+run `uv run python -m app.channels.telegram_profile`. The command reads
+the descriptions back for verification. Routine restarts leave them alone.
 
 Telegram asks for a village, plot name, crop, and sowing or planting date.
 Farmers can type Bengali or English numerals, choose **আজ**, or skip an unknown

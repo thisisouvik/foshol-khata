@@ -250,7 +250,7 @@ flowchart TD
 
 ### Verification links &amp; artifacts
 
-- **Phased verification log:** [`docs/implementation-phases.md`](docs/implementation-phases.md) (Phases 1–3 verified; Phase 4 ready for phone testing).
+- **Phased verification log:** [`docs/implementation-phases.md`](docs/implementation-phases.md) (Phase 7 ready for phone testing).
 - **Live Telegram bot:** [`https://t.me/FosholKhatabot`](https://t.me/FosholKhatabot)
 - **Automated backend suite (`uv run pytest`):**
   - [`tests/test_app_and_memory.py`](tests/test_app_and_memory.py) — FastAPI `/healthz`, `DEMO_MODE`/`ADMIN_TOKEN` guards, and memory boundary contracts.
@@ -337,11 +337,104 @@ Put the verified bot username (without `@`) in `web/.env.local` as `NEXT_PUBLIC_
 | `IDENTITY_HASH_SECRET` | Phase 2+ HMAC hashing of Telegram IDs | Generate locally: `uv run python -c "import secrets; print(secrets.token_hex(32))"`. |
 | `TELEGRAM_BOT_TOKEN` | Phase 3+ Telegram bot polling | Create a bot via [@BotFather](https://t.me/BotFather) (`/newbot`) ([tutorial](https://core.telegram.org/bots/tutorial#obtain-your-bot-token)). |
 | `GEMINI_API_KEY` | Optional future LLM routing | [Google AI Studio](https://aistudio.google.com/apikey). |
-| `GROQ_API_KEY` | Optional Phase 5 Bengali speech recognition | [Groq Console](https://console.groq.com/keys). |
+| `GROQ_API_KEY` | Required for Bengali voice recognition | [Groq Console](https://console.groq.com/keys). |
 | `OPENROUTER_API_KEY` | Optional future model fallback | [OpenRouter API Keys](https://openrouter.ai/settings/keys). |
 | `ADMIN_TOKEN` &amp; `DEMO_MODE` | Phase 8 protected demo &amp; inspector endpoints | Generate a random hex secret; admin routes stay disabled unless `DEMO_MODE=true`. |
 
 Default local values for `DATABASE_URL`, `ASR_BACKEND`, `TTS_BACKEND`, `LOG_LEVEL`, and `NEXT_PUBLIC_API_URL` are provided in [`.env.example`](.env.example).
+
+### Phase 7 simulated cyclone drill
+
+**SIMULATED** appears on every exercise message and damage entry. This feature
+does not monitor weather. Use fictional records and stay home for the exercise.
+
+1. Use `/plot` to save a sample rice or potato plot in **Gosaba** or **গোসাবা**.
+   The exercise matches the saved village exactly, ignoring case, whitespace and final punctuation.
+2. Send `/drill` in a private chat, then choose **Start private drill** or **এখন মহড়া শুরু করুন**.
+   Only your chat receives the practice message. The date and time are in IST.
+3. Use **Simulate 48 hours later** to advance this exercise immediately, or wait
+   for the single automatic check after 48 hours. Quiet hours postpone delivery
+   until 8 am. The skip cancels the automatic check. Reopen with `/drill` to
+   continue or stop.
+4. Choose a plot, select no, some or severe damage, review the exercise date
+   and confirm. Use **Change** before saving. Open `/diary` to see the three
+   most recent simulated results per plot. A report uses the event date,
+   even when the check takes place two days later.
+
+Hosted tests require `DEMO_MODE=true` in both the worker and API, a private
+`ADMIN_TOKEN` and the same SQLite database and identity secret. Apply
+`uv run alembic upgrade head` before starting either service. Each test chat
+chooses **Join hosted drill** in `/drill` to opt in for one event within 24 hours.
+Use the protected endpoint with a unique exercise ID. Repeat that ID to test
+deduplication. In PowerShell with the admin token already in the process environment,
+run the following against the local demo API.
+
+```powershell
+Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8000/admin/demo/alert?region=Gosaba&event_id=practice-01' -Headers @{ 'X-Admin-Token' = $env:ADMIN_TOKEN }
+```
+
+The API only queues the simulation. The single Telegram worker verifies plot
+eligibility again at send time. Delivery is reserved before calling Telegram.
+An ambiguous network failure can consume a delivery attempt. Ordinary work
+reminder consent never enrolls someone in a hosted exercise.
+
+The messages cite [NDMA cyclone guidance](https://sachet.ndma.gov.in/DosDont)
+and the crop references in Phase 4. Practice reports use a separate Geniffy
+space and stay out of regular crop advice. Confirming `/forget` erases both
+spaces. Run `uv run pytest -q tests/test_drills.py` for a synthetic rehearsal.
+
+### Phase 6 follow-ups
+
+1. In a private Telegram chat, use `/reminders` and choose **Turn on** or **চালু করুন**. This consent is independent of diary storage and Bengali voice.
+2. Use `/work`, choose a plot, enter a task and confirm its date and status. Check the next contact date shown after saving. Earlier entries are unaffected.
+3. At the check-in, choose **Report back**. For a plan, first confirm whether you did it. If completed, choose **Better**, **No change** or **Worse** and confirm the report. **Not yet** leaves the plan open. Use `/history` and `/ask` to check recall.
+4. Use `/reminders` to turn off future contacts and remove queued jobs. Confirming `/forget` cancels them even if remote diary deletion needs a retry.
+
+Check-ins start at 9 am IST the day after the work or the day after logging it, whichever is later. The worker stays quiet between 8 pm and 8 am. An unanswered check-in gets one reminder at least 24 hours later. After another 24 hours it expires as unknown. Keep the worker running for delivery.
+
+Run `uv run pytest -q tests/test_followups.py` to try the flow with a simulated clock and Telegram transport. No live messages are sent.
+
+### Delivery and project policies
+
+- [CI, Docker images and production deployment](docs/delivery.md)
+- [Security and private reporting](SECURITY.md)
+- [Code of conduct](CODE_OF_CONDUCT.md)
+- [MIT license](LICENSE) for original project code and documentation. Third-party dependencies, model files, datasets, photos, fonts and maps retain their own terms. Review their notices before distribution.
+
+### Phase 5 Bengali voice
+
+Set `ASR_BACKEND=groq`, `TTS_BACKEND=piper` and `GROQ_API_KEY` in the root
+environment. Before starting the Telegram worker, install the local voice once.
+
+```powershell
+uv sync --locked
+uv run python -m app.speech.install
+```
+
+1. Choose **বাংলা** at `/start`, accept diary storage and tap **বাংলায় কথা বলুন**
+   or send `/voice`. Approve sending audio to Groq for this session.
+2. Start `/plot` if needed. Send separate Telegram voice notes for the village,
+   plot, crop and date. Try **গোসাবা**, **উত্তরের জমি**, **আমন ধান** and **আজকে**.
+   Each note has a 30 second and 1 MB limit.
+3. Check each read-back. Tap **আবার বলব** to retry or type a correction.
+   Tap **হ্যাঁ, ব্যবহার করুন** to use the phrase, then confirm the finished record separately.
+4. Ask **আজ কী দেখব?** by voice and verify the plot and linked source.
+   Use `/text` to disable voice. English continues to use text and buttons.
+
+The worker processes Ogg Opus and mono WAV in memory. Groq receives the
+trimmed audio for transcription. Telegram and Groq have their own data policies.
+Piper synthesizes replies locally. Only fixed prompts can be cached. Long
+records and source links remain available as text. Opt-in expires after 30
+minutes of inactivity, on restart or when reopening language selection.
+
+Run `uv run pytest -q` offline. For the opt-in round trip set
+`$env:RUN_SPEECH_LIVE='1'` and run `uv run pytest -q -s tests/test_speech.py`.
+This sends five synthetic fixtures to Groq and simulates diary storage.
+
+The approved website clip and the plot, crop, day and question fixtures use
+[Piper Bengali Google medium, speaker 15](https://huggingface.co/rhasspy/piper-voices/blob/787e2bde51f316fdd6727dbe37b765f37c766413/bn/bn_BD/google/medium/MODEL_CARD).
+The installer retains the model card with the OpenSLR 37 and CMU notices.
+The synthetic village clip uses Gemini Kore. No farmer recordings are included.
 
 ### Phase 4 phone verification flow
 
