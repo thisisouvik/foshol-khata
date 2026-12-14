@@ -1,4 +1,4 @@
-FROM python:3.13-slim-bookworm AS backend
+FROM python:3.15-slim-bookworm AS backend
 WORKDIR /srv
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/srv/.venv/bin:$PATH"
 RUN pip install --no-cache-dir uv==0.12.5 && useradd -u 10001 -m diary && mkdir /data .voices && chown diary /data .voices
