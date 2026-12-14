@@ -1,0 +1,31 @@
+text	plot	crop	intent	action	variant
+আজ কী দেখব?	উত্তর	আমন ধান	ask	bunds	standard
+আজ কি দেখবো?	দক্ষিণ	আলু	ask	drainage	spoken ending
+আজকি দেখম	উত্তর	আমন ধান	ask	bunds	dialect spelling
+আজ কি দেখম	দক্ষিণ	আলু	ask	drainage	dialect ending
+সেচ	উত্তর	আমন ধান	ask	bunds	short
+শেচ	দক্ষিণ	আলু	ask	drainage	ASR spelling
+জমিতে জল দেব কি?	উত্তর	আমন ধান	ask	bunds	question
+পানি	দক্ষিণ	আলু	ask	drainage	regional water noun
+জল নিয়ে কী দেখব?	উত্তর	আমন ধান	ask	bunds	compound
+সেচ দেব কি	দক্ষিণ	আলু	ask	drainage	no punctuation
+আমি কি আজ সেচ দেব?	উত্তর	আমন ধান	ask	bunds	first person question
+আজ কী করব?	দক্ষিণ	আলু	ask	drainage	standard
+আমি আজ সেচ দিয়েছি।	উত্তর	আমন ধান	work	confirm	past
+আমি কাল সেচ দেব।	দক্ষিণ	আলু	work	confirm	future
+জমির আল দেখেছি	উত্তর	আমন ধান	work	confirm	past
+কাল নালা পরিষ্কার করব	দক্ষিণ	আলু	work	confirm	future
+আমি গতকাল জল দিয়েছিলাম	উত্তর	আমন ধান	work	confirm	past
+আগামীকাল জল দেবো	দক্ষিণ	আলু	work	confirm	spoken ending
+আমি জমির আল দেখবো	উত্তর	আমন ধান	work	confirm	spoken ending
+নালা পরিষ্কার করেছি।	দক্ষিণ	আলু	work	confirm	past
+আমি কি জল দিয়েছি?	উত্তর	আমন ধান	history	recall	past question
+কাজটা হয়েছে কি?	দক্ষিণ	আলু	history	recall	short question
+কাজ কি শেষ হয়েছে	উত্তর	আমন ধান	history	recall	no punctuation
+আমি কি নালা দেখেছিলাম?	দক্ষিণ	আলু	history	recall	past question
+সার কত দেব	উত্তর	আমন ধান	ask	refer	quantity
+পাতায় দাগ পড়েছে	দক্ষিণ	আলু	ask	refer	symptom
+কীটনাশক কত মিলি দেব?	উত্তর	আমন ধান	ask	refer	dose
+আগামীকাল বৃষ্টি হবে?	দক্ষিণ	আলু	ask	refer	weather
+মাথা ঘুরছে	-	-	emergency	urgent	symptom
+আমার শ্বাসকষ্ট হচ্ছে	-	-	emergency	urgent	symptom

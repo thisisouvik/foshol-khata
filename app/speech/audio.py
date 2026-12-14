@@ -117,6 +117,8 @@ def transcribe(data: bytes, key: str) -> Transcript:
         if not 1 <= len(text) <= 220 or not re.search("[ঀ-৿0-9]", text):
             raise SpeechError("No Bengali transcript")
         return Transcript(text, uncertain)
+    except httpx.HTTPStatusError as error:
+        raise SpeechError(f"Recognition unavailable (HTTP {error.response.status_code})") from None
     except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError):
         raise SpeechError("Recognition unavailable") from None
 

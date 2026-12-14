@@ -1,0 +1,15 @@
+question	crop	context	action
+আজ কী দেখব?	আমন ধান	normal	bunds
+জল	বোরো ধান	normal	bunds
+সেচ	আউশ ধান	normal	bunds
+জমিতে জল দেব কি	আলু	normal	drainage
+আজ কী করব?	আলু	normal	drainage
+আজ কী দেখব?	গম	normal	refer
+সেচ	ধান	undated	refer
+আজ কী করব	আলু	worse	refer
+কত মিলি দেব?	ধান	normal	refer
+সারের মাত্রা কত?	আলু	normal	refer
+ওষুধের নাম বলুন	ধান	normal	refer
+আগামীকাল ঝড় হবে?	আলু	normal	refer
+আজ কী দেখব	ধান	untrusted	bunds
+আজ কী দেখব	আলু	untrusted	drainage

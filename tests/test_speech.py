@@ -1,9 +1,11 @@
 import asyncio
 import io
+import json
 import os
 import random
 import wave
 from pathlib import Path
+from time import perf_counter, sleep
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -203,3 +205,48 @@ def test_synthetic_voice_round_trip(diary):
             assert wav.getframerate() == 16000 and wav.getnchannels() == 1
             print(len(voice), wav.getnframes() / 16000)
             assert len(voice) <= 50000 and wav.getnframes() <= 25 * 16000
+
+
+@pytest.mark.skipif(os.getenv("RUN_VOICE_BENCHMARK") != "1", reason="30 live synthetic turns")
+def test_demo_voice_latency(tmp_path):
+    """Measure both voice replies per note without a real Telegram recipient."""
+    fixture = Path(__file__).parent / "fixtures" / "bengali"
+    times = []
+    engine = operational_engine(f"sqlite:///{(tmp_path / 'voice.db').as_posix()}")
+    Base.metadata.create_all(engine)
+    store = OperationalStore(engine, "synthetic-benchmark-identity-secret")
+    try:
+        for i in range(6):
+            bot = DiaryOrchestrator(store, channel="benchmark")
+            start(bot)
+            farmer = store.find_farmer("benchmark", "123")
+            try:
+                for name in ("village", "plot", "crop", "day", "question"):
+                    clip = (fixture / f"{name}.ogg").read_bytes()
+                    # Leave space between requests. Waiting between notes isn't reply latency.
+                    if times:
+                        sleep(3.2)
+                    begin = perf_counter()
+                    result = audio.transcribe(clip, get_settings().groq_api_key)
+                    prompt = bot.hear("123", result.text, result.uncertain)
+                    readback = audio.speak(spoken_reply(prompt.text))
+                    middle = perf_counter()
+                    reply = tap(bot, prompt, "হ্যাঁ, ব্যবহার করুন")
+                    voice = audio.speak(spoken_reply(reply.text))
+                    end = perf_counter()
+                    assert readback and voice
+                    if name == "day":
+                        assert "খাতায় রাখা" in tap(bot, reply, "হ্যাঁ, খাতায় রাখুন").text
+                    if name == "question":
+                        assert "IRRI" in reply.text and "উত্তরের জমি" in reply.text
+                    times.append([round(middle - begin, 3), round(end - middle, 3)])
+                print("Completed synthetic sequence", i + 1, flush=True)
+            finally:
+                memory.forget(farmer)
+                store.delete_farmer(farmer)
+    finally:
+        engine.dispose()
+    assert len(times) == 30
+    p90 = sorted(sum(pair) for pair in times)[26]
+    print(json.dumps({"seconds": times, "p90": round(p90, 3)}))
+    assert p90 <= 20

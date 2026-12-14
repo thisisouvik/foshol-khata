@@ -53,16 +53,17 @@ def normalized(value: str) -> str:
 def intent(text: str) -> str:
     """Identify clear reports but always collect the status by explicit choice."""
     value = normalized(text)
+    if value in QUESTIONS or re.match(r"^আমি কি .*?(দেবো?|করবো?|দেখবো?)$", value):
+        return "ask"
     if value.startswith(("did i ", "have i ", "আমি কি ", "কাজটা হয়েছে", "কাজ কি")):
         return "history"
     if (
         "?" not in text
         and re.search(
             r"^(?:i (?:plan to|will|checked|watered|irrigated|finished|completed) |i['’]ll )"
-            r"|(?:করেছি|করব|করবো|দিয়েছি|দিয়েছিলাম|দেব|দেবো|দেখেছি|দেখব)$",
+            r"|(?:করেছি|করব|করবো|দিয়েছি|দিয়েছিলাম|দেব|দেবো|দেখেছি|দেখব|দেখবো)$",
             value,
         )
-        and value not in QUESTIONS
         and not re.search(r"কী|কি |কত|কখন|কেন|কেমন|কোন", value)
     ):
         return "work"
@@ -77,6 +78,10 @@ QUESTIONS = {
         "পানি",
         "জল দেব কি",
         "সেচ দেব কি",
+        "আমি কি সেচ দেব",
+        "আমি কি আজ সেচ দেব",
+        "আমি কি জল দেব",
+        "আমি কি আজ জল দেব",
         "আজ কী দেখব",
         "আজ কি দেখব",
         "আজ কী করব",
