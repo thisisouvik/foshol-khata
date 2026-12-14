@@ -6,7 +6,6 @@ from uuid import uuid4
 
 from cryptography.fernet import InvalidToken
 from sqlalchemy import select, update
-from sqlalchemy.dialects.sqlite import insert
 
 from app import memory
 from app.advice import guide
@@ -160,7 +159,9 @@ class Drills:
         key = "host:" + event_id
         with self.sessions.begin() as db:
             created = db.execute(
-                insert(DrillEvent).values(event_id=key, issued_at=now).on_conflict_do_nothing()
+                self.store.insert(DrillEvent)
+                .values(event_id=key, issued_at=now)
+                .on_conflict_do_nothing()
             )
             if not created.rowcount:
                 return 0

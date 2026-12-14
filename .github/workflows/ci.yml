@@ -18,8 +18,20 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: diary_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d diary_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: sqlite:///./ci.db
+      TEST_POSTGRES_URL: postgresql://postgres:ci-only@127.0.0.1:5432/diary_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,6 +70,7 @@ jobs:
         env:
           NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: FosholKhatabot
           NEXT_TELEMETRY_DISABLED: '1'
+          VERCEL: '1'
   security:
     uses: ./.github/workflows/security.yml
   images:
@@ -81,6 +94,9 @@ jobs:
           for target in backend web; do
             docker build --target "$target" -t "$IMAGE_BASE-$target:$RELEASE" .
           done
+          docker build --target hosted-api -t fk-hosted-api .
+          docker build --target hosted-telegram -t fk-hosted-telegram .
+          docker run --rm --memory 1g fk-hosted-telegram python -c 'from app.speech.audio import speak; assert speak("ধান").startswith(b"OggS")'
       - name: Smoke test images without bot credentials
         run: |
           trap 'docker compose down -v' EXIT

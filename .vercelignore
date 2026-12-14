@@ -1,0 +1,15 @@
+.env*
+**/.env*
+runtime.env
+.venv
+.voices
+*.db*
+*.sqlite*
+**/__pycache__
+.pytest_cache
+.ruff_cache
+web/.next
+web/node_modules
+eval_runs
+output
+tmp

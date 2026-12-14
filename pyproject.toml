@@ -19,6 +19,7 @@ dependencies = [
   "imageio-ffmpeg>=0.6,<0.7",
   "piper-tts>=1.9,<2",
   "cryptography>=46",
+  "psycopg[binary]>=3.2,<4",
 ]
 
 [dependency-groups]

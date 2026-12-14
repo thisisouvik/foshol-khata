@@ -1,0 +1,31 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "web": {
+      "root": "web",
+      "framework": "nextjs",
+      "installCommand": "npm ci",
+      "bindings": [
+        { "type": "service", "service": "api", "format": "url", "env": "INSPECTOR_API_URL" }
+      ]
+    },
+    "api": {
+      "root": ".",
+      "runtime": "container",
+      "entrypoint": "Dockerfile#hosted-api"
+    }
+  },
+  "rewrites": [
+    { "source": "/healthz", "destination": { "service": "api" } },
+    { "source": "/(.*)", "destination": { "service": "web" } }
+  ],
+  "daemons": {
+    "telegram": {
+      "root": ".",
+      "entrypoint": "Dockerfile#hosted-telegram",
+      "instances": { "bom1": 1 },
+      "resources": { "requests": { "memory": "1Gi" } },
+      "terminationGracePeriodSeconds": 30
+    }
+  }
+}

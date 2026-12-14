@@ -4,7 +4,6 @@ from datetime import UTC, date, datetime, time, timedelta, timezone
 
 from cryptography.fernet import InvalidToken
 from sqlalchemy import select, update
-from sqlalchemy.dialects.sqlite import insert
 
 from app import memory
 from app.db.models import ConsentScope, FollowUp, utc_now
@@ -59,7 +58,7 @@ class FollowUps:
                     .values(state="superseded", destination=None)
                 )
             db.execute(
-                insert(FollowUp)
+                self.store.insert(FollowUp)
                 .values(
                     event_id=work.event_id,
                     farmer_id=farmer,

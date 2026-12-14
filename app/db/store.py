@@ -8,7 +8,9 @@ from uuid import uuid4
 
 from cryptography.fernet import Fernet
 from sqlalchemy import Engine, create_engine, delete, event, or_, select, update
-from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
@@ -27,9 +29,18 @@ from app.db.models import (
 
 
 def operational_engine(database_url: str) -> Engine:
-    engine = create_engine(database_url)
-    if engine.dialect.name != "sqlite":
-        raise ValueError("The operational store currently requires SQLite")
+    url = make_url(database_url)
+    if url.get_backend_name() in ("postgres", "postgresql"):
+        return create_engine(
+            url.set(drivername="postgresql+psycopg"),
+            pool_pre_ping=True,
+            pool_size=3,
+            max_overflow=2,
+            connect_args={"connect_timeout": 10, "prepare_threshold": None},
+        )
+    if url.get_backend_name() != "sqlite":
+        raise ValueError("Use SQLite or PostgreSQL for the operational store")
+    engine = create_engine(url)
 
     @event.listens_for(engine, "connect")
     def enforce_foreign_keys(connection, _record) -> None:
@@ -47,6 +58,7 @@ class OperationalStore:
                 "Set IDENTITY_HASH_SECRET to a stable random secret of at least 32 bytes"
             )
         self._identity_secret = identity_secret.encode()
+        self.insert = postgres_insert if engine.dialect.name == "postgresql" else sqlite_insert
         self._sessions = sessionmaker(engine)
         self.delivery_cipher = Fernet(
             urlsafe_b64encode(
@@ -113,7 +125,7 @@ class OperationalStore:
         """Record the latest consent for one scope and start plot onboarding when allowed."""
         if not 1 <= len(version.strip()) <= 32 or not 1 <= len(language.strip()) <= 16:
             raise ValueError("A valid consent version and language are required")
-        grant = insert(Consent).values(
+        grant = self.insert(Consent).values(
             farmer_id=farmer_id,
             scope=scope,
             version=version.strip(),
@@ -222,7 +234,7 @@ class OperationalStore:
             )
             session.execute(delete(FollowUp).where(FollowUp.farmer_id == farmer_id))
             session.execute(
-                insert(DiaryDeletion).values(farmer_id=farmer_id).on_conflict_do_nothing()
+                self.insert(DiaryDeletion).values(farmer_id=farmer_id).on_conflict_do_nothing()
             )
 
     def diary_deletion_pending(self, farmer_id: str) -> bool:

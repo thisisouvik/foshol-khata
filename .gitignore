@@ -1,4 +1,5 @@
 # Environment & secrets
+.vercel/
 runtime.env
 *.db-*
 *.sqlite-*

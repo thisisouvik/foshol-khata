@@ -11,6 +11,15 @@ USER diary
 ENV DATABASE_URL=sqlite:////data/foshol.db
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 
+FROM backend AS hosted-api
+ENV FOSHOL_HOSTED=1
+CMD ["sh", "-ec", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-80} --no-access-log"]
+
+FROM backend AS hosted-telegram
+ENV FOSHOL_HOSTED=1
+RUN python -m app.speech.install
+CMD ["python", "-m", "app.hosted_worker"]
+
 FROM node:24-bookworm-slim AS web-build
 WORKDIR /srv
 COPY web/package*.json ./

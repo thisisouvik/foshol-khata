@@ -1,5 +1,6 @@
 """Typed application settings loaded from environment variables."""
 
+import os
 from functools import lru_cache
 
 from pydantic import SecretStr
@@ -37,4 +38,14 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     """Return cached application settings."""
-    return Settings()
+    settings = Settings()
+    if os.getenv("FOSHOL_HOSTED") == "1":
+        # A session-scoped worker lock requires a direct connection.
+        settings.database_url = os.getenv("DATABASE_URL_UNPOOLED") or settings.database_url
+        if not settings.database_url.startswith(
+            ("postgresql://", "postgres://", "postgresql+psycopg://")
+        ):
+            raise RuntimeError("Hosted services require a persistent PostgreSQL URL")
+        if "-pooler." in settings.database_url:
+            raise RuntimeError("Set DATABASE_URL_UNPOOLED to a direct PostgreSQL connection")
+    return settings
