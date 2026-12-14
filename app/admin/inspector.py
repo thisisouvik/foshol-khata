@@ -1,86 +1,226 @@
-"""Admin and demo endpoints (AS-1, AS-2, AS-3 in docs/ui-screens.md & Appendix D).
+"""Demo-only inspector. Only explicitly disposable accounts may be inspected."""
 
-All admin routes require `ADMIN_TOKEN` and are disabled when `DEMO_MODE` is false.
-"""
-
+import json
+from hmac import compare_digest
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from sqlalchemy import select, update
 
+from app import memory
 from app.config import Settings, get_settings
-from app.memory import space_for
+from app.db.models import FollowUp, Identity, TurnTrace, utc_now
+from app.db.store import OperationalStore, operational_engine
+from app.scheduler.drills import Drills, gosaba
+from app.scheduler.followups import FollowUps, daytime, local
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 
 def require_admin(
+    response: Response,
     settings: Annotated[Settings, Depends(get_settings)],
     x_admin_token: Annotated[str | None, Header()] = None,
 ) -> Settings:
-    """Verify DEMO_MODE is enabled and the caller supplied a valid ADMIN_TOKEN."""
+    response.headers["Cache-Control"] = "private, no-store"
     if not settings.demo_mode:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Admin endpoints are disabled when DEMO_MODE is false.",
-        )
-    if not settings.admin_token or x_admin_token != settings.admin_token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or missing X-Admin-Token header.",
-        )
+        raise HTTPException(404)
+    if not settings.admin_token or not compare_digest(
+        (x_admin_token or "").encode(), settings.admin_token.encode()
+    ):
+        raise HTTPException(401)
     return settings
 
 
 AdminSettings = Annotated[Settings, Depends(require_admin)]
 
 
-@router.get("/farmers/{farmer_id}/memories")
-def get_farmer_memories(
-    farmer_id: str,
-    _: AdminSettings,
-) -> dict[str, object]:
-    """AS-1 Memory inspector timeline stub."""
+def connection(settings: AdminSettings):
+    engine = operational_engine(settings.database_url)
+    try:
+        yield OperationalStore(engine, settings.identity_hash_secret.get_secret_value())
+    except memory.DiaryMemoryError:
+        raise HTTPException(503, "Geniffy unavailable. Retry the operation.") from None
+    finally:
+        engine.dispose()
+
+
+Store = Annotated[OperationalStore, Depends(connection)]
+
+
+def disposable(settings: Settings, store: OperationalStore):
+    with store._sessions() as db:
+        rows = db.execute(
+            select(Identity.farmer_id, Identity.channel)
+            .where(
+                (Identity.channel == "inspector") | Identity.farmer_id.in_(settings.demo_farmer_ids)
+            )
+            .order_by(Identity.created_at)
+        )
+        return {key: channel for key, channel in rows}
+
+
+def check(farmer_id: str, settings: AdminSettings, store: Store):
+    if farmer_id not in disposable(settings, store):
+        raise HTTPException(404)
+    if not Drills(store).allowed(farmer_id):
+        raise HTTPException(409, "Memory disabled or deletion pending.")
+
+
+@router.get("/farmers")
+def farmers(settings: AdminSettings, store: Store):
+    return [
+        {"id": key, "channel": channel, "pending": store.diary_deletion_pending(key)}
+        for key, channel in disposable(settings, store).items()
+        if Drills(store).allowed(key) or store.diary_deletion_pending(key)
+    ]
+
+
+@router.get("/farmers/{farmer_id}/memories", dependencies=[Depends(check)])
+def get_farmer_memories(farmer_id: str, store: Store):
+    rows = []
+    for p in memory.list_plots(farmer_id):
+        rows.append(
+            {
+                "day": p.sowing_date,
+                "kind": "Plot",
+                "title": p.name,
+                "content": f"{p.crop} · {p.village}",
+                "source": "plot:" + p.plot_id,
+            }
+        )
+        for w in memory.list_work(farmer_id, p.plot_id):
+            rows.append(
+                {
+                    "day": w.day,
+                    "kind": "Completed" if w.done else "Planned",
+                    "title": p.name,
+                    "content": w.note,
+                    "source": "work:" + w.event_id,
+                }
+            )
+            if w.outcome:
+                rows.append(
+                    {
+                        "day": w.reported_on,
+                        "kind": "Outcome",
+                        "title": p.name,
+                        "content": w.outcome,
+                        "source": "work:" + w.event_id,
+                    }
+                )
+    if Drills(store).has_records(farmer_id):
+        for r in memory.list_damage(farmer_id):
+            rows.append(
+                {
+                    "day": r.day,
+                    "kind": "SIMULATED",
+                    "title": r.plot_name,
+                    "content": f"{r.crop} · Damage: {r.level}",
+                    "source": f"drill:{r.drill_id}:{r.plot_id}",
+                }
+            )
+    rows.sort(key=lambda r: r["day"] or "", reverse=True)
+    return {"farmer_id": farmer_id, "space": memory.space_for(farmer_id), "memories": rows}
+
+
+@router.post("/farmers/{farmer_id}/search", dependencies=[Depends(check)])
+def search(farmer_id: str, body: dict[str, str]):
+    query = body.get("query", "").strip()
+    if not 1 <= len(query) <= 200:
+        raise HTTPException(422)
+    return memory.search(farmer_id, query)
+
+
+@router.get("/farmers/{farmer_id}/briefing", dependencies=[Depends(check)])
+def briefing(farmer_id: str):
     return {
-        "farmer_id": farmer_id,
-        "space": space_for(farmer_id),
-        "memories": [],
+        "briefing": memory.recall(
+            farmer_id, "Summarize the farmer's plots, crops and recent field work."
+        )
     }
 
 
-@router.get("/farmers/{farmer_id}/trace")
-def get_farmer_trace(
-    farmer_id: str,
-    _: AdminSettings,
-) -> dict[str, object]:
-    """AS-2 Turn trace inspector stub."""
-    return {
-        "farmer_id": farmer_id,
-        "traces": [],
-    }
+@router.get("/farmers/{farmer_id}/trace", dependencies=[Depends(check)])
+def get_farmer_trace(farmer_id: str, store: Store):
+    with store._sessions() as db:
+        rows = db.scalars(
+            select(TurnTrace)
+            .where(TurnTrace.farmer_id == farmer_id)
+            .order_by(TurnTrace.id.desc())
+            .limit(50)
+        )
+        return {
+            "farmer_id": farmer_id,
+            "traces": [
+                {"id": r.id, "at": local(r.created_at), **json.loads(r.details)} for r in rows
+            ],
+        }
 
 
 @router.post("/demo/reset")
-def demo_reset(
-    farmer_id: str,
-    _: AdminSettings,
-) -> dict[str, object]:
-    """AS-3 Reset a test farmer."""
-    return {"status": "stub", "action": "reset", "farmer_id": farmer_id}
+def demo_reset(farmer_id: str, confirm: str, settings: AdminSettings, store: Store):
+    if farmer_id not in disposable(settings, store):
+        raise HTTPException(404)
+    if confirm != farmer_id:
+        raise HTTPException(409, "Confirm the selected test farmer.")
+    store.begin_diary_deletion(farmer_id)
+    if Drills(store).has_records(farmer_id):
+        memory.forget("drill_" + farmer_id)
+    memory.forget(farmer_id)
+    store.delete_farmer(farmer_id)
+    return {"status": "erased", "farmer_id": farmer_id}
 
 
-@router.post("/demo/followup-now")
-def demo_followup_now(
-    farmer_id: str,
-    _: AdminSettings,
-) -> dict[str, object]:
-    """AS-3 Trigger a due follow-up immediately."""
-    return {"status": "stub", "action": "followup-now", "farmer_id": farmer_id}
+@router.post("/demo/followup-now", dependencies=[Depends(check)])
+def demo_followup_now(farmer_id: str, store: Store):
+    if not FollowUps(store).allowed(farmer_id):
+        raise HTTPException(409, "Reminder consent required.")
+    now = utc_now()
+    with store._sessions.begin() as db:
+        eligible = (
+            FollowUp.farmer_id == farmer_id,
+            FollowUp.state == "pending",
+            FollowUp.attempts < 2,
+            FollowUp.destination.is_not(None),
+        )
+        job = (
+            select(FollowUp.event_id)
+            .where(*eligible)
+            .order_by(FollowUp.due_at)
+            .limit(1)
+            .scalar_subquery()
+        )
+        changed = db.execute(
+            update(FollowUp)
+            .where(FollowUp.event_id == job)
+            .values(due_at=daytime(now))
+            .execution_options(synchronize_session=False)
+        )
+        if not changed.rowcount:
+            raise HTTPException(409, "No pending reminder for this farmer.")
+    return {"status": "queued", "due": local(daytime(now))}
 
 
 @router.post("/demo/alert")
 def demo_alert(
     region: str,
-    _: AdminSettings,
-) -> dict[str, object]:
-    """AS-3 Inject a simulated weather/cyclone alert."""
-    return {"status": "stub", "action": "alert", "region": region, "simulated": True}
+    settings: AdminSettings,
+    store: Store,
+    event_id: Annotated[str, Query(pattern=r"^[a-zA-Z0-9_-]{1,48}$")] = "gosaba-practice",
+    farmer_id: str | None = None,
+):
+    """The legacy region-wide endpoint accepts only explicit one-use enrolments."""
+    if not gosaba(region):
+        raise HTTPException(422, "SIMULATED drills only support Gosaba.")
+    if farmer_id is not None:
+        check(farmer_id, settings, store)
+    count = Drills(store).inject(event_id, farmer_id)
+    return {
+        "status": "queued" if count else "no_new_deliveries",
+        "action": "SIMULATED cyclone",
+        "region": "Gosaba",
+        "event_id": event_id,
+        "simulated": True,
+        "queued": count,
+    }

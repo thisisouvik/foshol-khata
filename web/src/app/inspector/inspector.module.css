@@ -1,0 +1,92 @@
+.shell,.welcome {
+  --ink:#193629;
+  --paper:#fffdf6;
+  --edge:#d8e0d1;
+  background:#f1f3e9;
+  color:var(--ink);
+  min-height:100svh;
+  padding:0 clamp(14px,5vw,90px) 64px;
+  font: 16px/1.55 var(--font-sans),sans-serif;
+  overflow-wrap:anywhere;
+}
+.welcome { background:#c4e1ee url(/landing/mustard-field.webp) center bottom/cover; }
+.bar,.content { max-width:1140px; margin:auto; }
+.bar,.bar div,.head,.label,.shell button,.welcome button,.shell h2,.stage {
+  display:flex; align-items:center; gap:10px;
+}
+.bar,.head,.stage { justify-content:space-between; }
+.bar { height:88px; font-size:20px; font-weight:700; }
+.bar img {border-radius:50%}
+.shell svg,.welcome svg {width:18px;height:18px;flex:none}
+.shell button,.welcome button {
+  min-height:44px; border-radius:24px; padding:9px 16px;
+  font-size:14px; font-weight:600; cursor:pointer; justify-content:center;
+}
+.shell button:hover,.welcome button:hover { background:#dfe9d6;color:#143425 }
+.shell button:disabled,.welcome button:disabled { opacity:.55;cursor:default; }
+.shell .primary,.welcome .primary,.shell button[aria-pressed=true] {background:var(--ink);color:white}
+.shell :focus-visible,.welcome :focus-visible { outline:3px solid #a36500;outline-offset:3px }
+.label,.timeline span { font-size:12px;font-weight:700;color:#526a48;letter-spacing:.08em;text-transform:uppercase; }
+.shell h1,.welcome h1,.shell h2 {
+  font:400 clamp(48px,6vw,76px)/1.04 var(--instrument),Georgia,serif;
+}
+.shell em,.welcome em {color:#547249;}
+.shell h2 {font-size:32px;}
+.shell p,.welcome p {margin:10px 0 16px;color:#4c6053}
+.shell code,.shell a {display:block;font-size:12px;color:#586758;margin-top:8px;}
+.shell a { text-decoration:underline; }
+.login,.panel,.identity,.error {
+  background:var(--paper);border:1px solid var(--edge);border-radius:24px;padding:clamp(18px,3vw,36px);
+}
+.login,.error {max-width:470px;margin:clamp(26px,10vh,120px) auto 0;box-shadow:0 12px 56px #25361d1c;}
+.login h1 {margin:18px 0 6px;font-size:clamp(40px,6vw,62px)}
+.login label {margin:24px 0 16px;display:block;}
+.login .primary {width:100%;min-height:52px;}
+.shell label,.welcome label {font-size:14px;font-weight:600}
+.shell input,.welcome input,.shell select {
+  border:1px solid #acbaa9;border-radius:14px;background:white;display:block;
+  padding:12px 16px;min-height:50px;width:100%;min-width:0;font-size:16px;font-weight:400;margin-top:6px;
+}
+.shell select {width:250px;max-width:100%}
+.head {margin:36px 0 32px;align-items:end;flex-wrap:wrap;}
+.head h1 {margin-top:10px}
+.grid {display:grid;grid-template-columns:minmax(0,1fr) 346px;align-items:start;gap:24px;}
+.shell aside {display:grid;gap:18px;min-width:0;}
+.identity {background:#1f402f;color:#fffdf6;border:none}
+.identity svg {width:34px;height:34px;color:#ebbc51;margin-bottom:16px}
+.identity p,.identity code {color:#d5e2cc}
+.shell aside p {font-size:14px;margin-bottom:0}
+.shell aside .panel {padding:26px;}
+.control,.danger {width:100%;border:1px solid var(--edge);margin-top:12px;}
+.shell .danger,.error {color:#983b2d;border-color:#e5c6bc;}
+.error {margin-top:16px;text-align:center;padding:12px;}
+.confirm {margin-top:20px;border-top:1px solid var(--edge);padding-top:16px}
+.confirm button {display:inline-flex;margin-top:12px}
+.panel nav,.search {display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:22px;}
+.panel nav {border-bottom:1px solid var(--edge);padding-bottom:18px}
+.panel nav button:last-child {margin-left:auto}
+.search {flex-wrap:nowrap;}
+.search input {margin:0;}
+.search button {min-height:50px;border-radius:14px}
+.timeline {padding-left:9px;}
+.timeline li {position:relative;border-left:1px solid #bbc9b6;padding:0 0 30px 24px}
+.timeline li:last-child {padding-bottom:0;}
+.timeline li::before {position:absolute;content:"";top:6px;left:-6px;width:11px;height:11px;background:#486b46;border-radius:50%;box-shadow:0 0 0 4px #e2ead9;}
+.timeline li:first-child::before {background:#e1a728;box-shadow:0 0 0 4px #fbefcd;}
+.timeline h2 {margin-top:6px}
+.timeline p {margin:6px 0}
+.brief {white-space:pre-wrap;}
+.shell details {padding:16px 0;border-bottom:1px solid var(--edge);}
+.shell summary {cursor:pointer;}
+.shell summary b {color:#466840;margin-left:8px}
+.panel .stage {background:#eff3e9;padding:10px 14px;border-radius:12px;margin:8px 0;font-size:14px}
+@media(max-width:850px){
+  .grid {grid-template-columns:minmax(0,1fr)}
+  .head {margin:18px 0}
+  .head label,.shell select {width:100%}
+  .panel nav button,.bar button {padding:8px;font-size:13px}
+  .panel nav {gap:2px}
+  .bar {font-size:17px;height:74px}
+  .bar img {width:34px}
+  .welcome {background-image:url(/landing/mustard-field-mobile.webp)}
+}
