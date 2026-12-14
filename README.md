@@ -50,7 +50,8 @@
 | Item | Status / Link |
 | --- | --- |
 | Video (3 minutes) | [Captioned rehearsal](output/diary-replay.mp4) · recorded bot text, simulated delivery, no audio |
-| Live web app | Coming soon (local Next.js preview in [`web/`](web/)) |
+| Live web app | [Open Foshol Khata](https://foshol-khata.vercel.app/) |
+| Buildathon 2026 presentation | [Download the editable PowerPoint](output/Foshol-Khata-Buildathon-2026.pptx) · Slide 5 is reserved for the live demo recording. |
 | Telegram diary bot | [`@FosholKhatabot`](https://t.me/FosholKhatabot) |
 | Slides (PDF) | [Five-slide demo deck](output/pdf/foshol-khata.pdf) |
 | Problem statement | PS-04 · Personalized Farmer Advisory &amp; Crop Memory ([all statements](https://www.buildathon.studio1hq.com/problem-statements)) |
