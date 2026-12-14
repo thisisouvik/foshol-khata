@@ -1,5 +1,25 @@
 # Quality, Testing and Evaluation
 
+## Reproduce Phase 9
+
+Run `uv run pytest -q tests/test_golden.py` for the 30 normalized Bengali cases and 14 advice cases. The standard CI suite includes both. Keep dated summaries in [eval_runs](../eval_runs/2026-12-14.md). Tests use a scripted selection between two plots.
+
+For the opt-in tests below, configure Geniffy and Groq. These send synthetic data to the providers, use temporary spaces and consume quota. Voice testing requires the Piper model.
+
+```powershell
+uv run python -m app.speech.install
+$env:RUN_GENIFFY_LIVE = '1'
+$env:RUN_SPEECH_LIVE = '1'
+$env:RUN_VOICE_BENCHMARK = '1'
+try {
+    uv run pytest -q -s tests/test_geniffy_live.py tests/test_telegram_diary_live.py tests/test_demo_live.py tests/test_speech.py
+} finally {
+    Remove-Item Env:RUN_GENIFFY_LIVE, Env:RUN_SPEECH_LIVE, Env:RUN_VOICE_BENCHMARK
+}
+```
+
+To refresh the recorded responses, set `EXPORT_DEMO_TRANSCRIPT=1` for the live rehearsal test only. Review the resulting synthetic transcript before regenerating the captioned replay with `node eval/replay.mjs` and an FFmpeg build with libass on PATH. The renderer uses Windows Nirmala UI, Segoe UI and the bundled Instrument Serif. It overwrites the local MP4.
+
 ## 1. Test Layers
 
 | Layer | Scope |

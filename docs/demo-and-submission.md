@@ -1,13 +1,17 @@
 # Demo, Submission and Judging Plan
 
+[Slides](../output/pdf/foshol-khata.pdf) · [Three-minute replay](../output/diary-replay.mp4) · [Transcript](../eval_runs/rehearsal.json) · [Test results](../eval_runs/2026-12-14.md)
+
+The silent replay shows actual responses from a disposable Geniffy diary. The Bengali panels are typeset excerpts. Telegram delivery and elapsed time are simulated. Record the live phone journey separately.
+
 ## 1. Mapping to the Judging Rubric
 
 | Criterion (weight) | How we earn it | Evidence in the demo |
 | --- | --- | --- |
-| Geniffy depth (30%) | One space per farmer; `briefing` with a cue on every turn; `context` for the diary; `ask` for fact checks; `search` for the inspector; `correct` on crop change; `forget_space`; a team space for coding agents; an FPO space in v0.2. Remove Geniffy and follow-ups and recall disappear | Inspector shows memories; code links in the README |
+| Geniffy depth (30%) | The bot saves confirmed records with stable source IDs. The inspector uses search and briefing. A confirmed deletion clears regular and practice spaces. | Timeline, trace and live tests |
 | Technical execution (20%) | Reliable loop, tests, CI, error handling, clean module boundaries | Test run and a live restart |
 | Problem and impact (20%) | Cyclone-belt farmers, cited evidence, clear before and after | Opening scene and impact slide |
-| Memory moment and demo (15%) | App restarted, then the bot recalls the plot and spray and asks the outcome | Scenes 3 and 4 below |
+| Memory moment and demo (15%) | App restarted, then the bot recalls the plot and planned work and asks the outcome | Scenes 3 and 4 below |
 | UX and creativity (15%) | Voice-first Bengali, visible memory, correct and forget | Scene 6 |
 
 ---
@@ -16,15 +20,20 @@
 
 | Time | Scene | What it shows |
 | --- | --- | --- |
-| 0:00–0:20 | Problem | Generic advice, no damage record, who it hurts, one verified statistic |
-| 0:20–0:50 | Save | Consent; farmer reports leaf spots; one step and a date; farmer confirms the spray; inspector shows the saved line |
-| 0:50–1:10 | Return | App stopped and restarted; time passes (state the real elapsed days) |
-| 1:10–1:50 | Retrieve and continue | Bot recalls plot and spray date, asks the outcome; the answer changes the next step |
-| 1:50–2:20 | Cyclone | Simulated, labelled alert; plot-specific step; damage check-in saved |
-| 2:20–2:45 | Control | What do you remember; crop change and correct; forget me |
-| 2:45–3:00 | Built with Geniffy | MCP proof, architecture slide, next steps |
+| 0:00–0:36 | Onboard | Enter from the website, choose Bengali, consent and confirm the fictional plot. |
+| 0:36–1:12 | Save | Enable reminders and confirm a dated plan to inspect the field bunds. |
+| 1:12–1:30 | Return | Recreate the conversation handler and reopen the database. Read the diary and plan. |
+| 1:30–2:06 | Continue | Advance one day. Confirm completion and improvement, then show the outcome and IRRI citation. |
+| 2:06–2:33 | Cyclone | Start a private SIMULATED drill, advance 48 hours and confirm a practice report. |
+| 2:33–3:00 | Control | Correct the crop, show the changed source and erase the disposable diary. |
 
----
+### Phone acceptance
+
+1. Follow [local setup](../README.md#run-it-locally). Use one worker, a fresh test chat and a separate test database. Start at the website and verify the Telegram link opens the correct bot.
+2. Choose বাংলা, consent, enter গোসাবা, উত্তর, ধান and ০৫/১১/২০২৪. Verify the read-back before confirming. Try `/voice` and say “আজ কী দেখব?” after enabling voice. Check both the transcript and cited reply.
+3. Enable `/reminders`, enter `/work আল দেখা`, choose করব and আজ, then confirm. Stop the test worker with Ctrl+C. Restart it, check `/diary` and `/history`, then wait for the scheduled reminder or use the [Telegram demo controls](../README.md#disposable-telegram-test). Announce any time compression. The seeded preview is separate.
+4. Confirm completion and report an outcome. Check that the next water question reflects it. Try `/drill`, use the labeled skip and confirm a fictional damage entry. Check `/diary`, correct the crop to আলু and repeat the question. Use both `/forget` confirmations only on the disposable account.
+5. Record 30 voice uploads through receipt of the read-back. Separately track human confirmation time and failed replies. Sort durations and report the 27th with failures disclosed. Test on the venue network. Obtain independent Bengali and agricultural review before claiming field readiness.
 
 ## 3. Live-Final Checklist (26 December)
 

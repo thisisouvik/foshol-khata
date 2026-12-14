@@ -1,6 +1,6 @@
 # ফসল খাতা · Implementation phases
 
-**Status** · Phase 7 is ready for [owner testing](../README.md#phase-7-simulated-cyclone-drill). Phase 8 awaits approval.
+**Status** · Phase 9 automated verification and the [demo package](demo-and-submission.md) are ready. [Results and limits](../eval_runs/2026-12-14.md). Phone acceptance and external submission remain open.
 
 This is the build order for the v0.1 demo. It starts with the nature-themed website, then builds the Bengali Telegram diary, its Geniffy memory loop, and the demo tools. See [design.md](../design.md) for the UI spec, [architecture.md](architecture.md) for system boundaries, and [roadmap-and-plan.md](roadmap-and-plan.md) for the broader event and release schedule.
 
