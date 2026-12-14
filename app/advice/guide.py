@@ -5,6 +5,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date
 
+from app.admin import trace
 from app.memory import Plot, Work
 
 
@@ -104,15 +105,30 @@ def emergency(text: str) -> bool:
     )
 
 
+def outcome_label(value: str, t) -> str:
+    return {
+        "better": t("উন্নতি হয়েছে", "Better"),
+        "same": t("একই আছে", "No change"),
+        "worse": t("অবস্থা খারাপ", "Worse"),
+        "notyet": t("এখনও হয়নি", "Not done yet"),
+    }[value]
+
+
 def line(work: Work, t) -> str:
     state = t("হয়েছে", "Completed") if work.done else t("পরিকল্পনা", "Planned")
-    return f"{work.day} · {state} · {work.note}"
+    if work.planned and work.done:
+        state = t("পরিকল্পিত কাজ হয়েছে", "Planned task completed")
+    result = f"{work.day} · {state} · {work.note}"
+    if work.outcome:
+        result += f"\n{work.reported_on} · {outcome_label(work.outcome, t)}"
+    return result
 
 
 def answer(plot: Plot, records: list[Work], question: str, today: date, t) -> str:
     passage = next((p for p in GUIDE if normalized(plot.crop) in map(normalized, p.crops)), None)
     heading = f"{plot.name} · {plot.crop} · {plot.village}"
     if not passage or normalized(question) not in QUESTIONS or not plot.sowing_date:
+        trace.flag("Insufficient evidence")
         return (
             heading
             + "\n"
@@ -122,9 +138,29 @@ def answer(plot: Plot, records: list[Work], question: str, today: date, t) -> st
             )
         )
     history = [t("বোনা বা রোপণ", "Planted") + " · " + plot.sowing_date]
+    latest = max(
+        (w for w in records if w.outcome and w.day >= plot.sowing_date),
+        key=lambda w: w.reported_on,
+        default=None,
+    )
+    if latest and latest.outcome == "worse":
+        trace.flag("Worsening condition referral")
+        return "\n".join(
+            [
+                heading,
+                line(latest, t),
+                t(
+                    "অবস্থা খারাপ হয়েছে বলে জানিয়েছেন। আজই স্থানীয় কৃষি দপ্তর বা কৃষি বিজ্ঞান কেন্দ্রে যোগাযোগ করুন।",
+                    "You reported worsening conditions. Contact your local agriculture office or KVK today.",
+                ),
+            ]
+        )
+    if latest:
+        history.append(line(latest, t))
+    trace.source(passage.url)
     for done in (True, False):
         candidates = [w for w in records if w.done == done]
-        if candidates:
+        if candidates and candidates[0 if done else -1] != latest:
             history.append(line(candidates[0 if done else -1], t))
     return "\n".join(
         [

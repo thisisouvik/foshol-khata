@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 from geniffy import DEFAULT_BASE_URL, Geniffy, GeniffyError
 
+from app.admin import trace
 from app.config import get_settings
 
 EMPTY_NOTE = "Nothing is known about this user yet."
@@ -66,15 +67,24 @@ class Work:
     day: str
     done: bool
     plan_id: str = ""
+    outcome: str = ""
+    reported_on: str = ""
+    planned: bool = False
 
 
 def save_work(farmer_id: str, plot: Plot, work: Work) -> str:
     if plot.plot_id != work.plot_id or not 1 <= len(work.note) <= 100:
         raise ValueError("Invalid plot or work")
     status = "completed" if work.done else "planned"
+    if work.planned:
+        status = "planned"
+    report = ""
+    if work.outcome:
+        completion = "completed" if work.done else "not completed"
+        report = f" · reported {work.reported_on} · {completion} · {work.outcome}"
     return remember(
         farmer_id,
-        f"{status} · {work.note}",
+        f"{status} · {work.note}{report}",
         plot_label=plot.name,
         date=work.day,
         event_id=f"work:{work.event_id}",
@@ -86,6 +96,7 @@ def save_work(farmer_id: str, plot: Plot, work: Work) -> str:
             "day": work.day,
             "status": status,
             "plan_id": work.plan_id or "none",
+            **({"outcome": work.outcome, "reported_on": work.reported_on} if work.outcome else {}),
         },
     )
 
@@ -101,15 +112,22 @@ def list_work(farmer_id: str, plot_id: str) -> list[Work]:
                 row = source.labels
                 if any(row.get(k) != v for k, v in filters.items()):
                     continue
+                if row.get("outcome", "") not in ("", "better", "same", "worse", "notyet"):
+                    raise MemoryProviderError("work outcome")
                 if row["status"] not in ("completed", "planned"):
                     raise MemoryProviderError("work status")
+                trace.source("work:" + row["event_id"])
                 records[row["event_id"]] = Work(
                     row["event_id"],
                     plot_id,
                     row["note"],
                     row["day"],
-                    row["status"] == "completed",
+                    row["status"] == "completed"
+                    or row.get("outcome") in ("better", "same", "worse"),
                     row["plan_id"] if row["plan_id"] != "none" else "",
+                    row.get("outcome", ""),
+                    row.get("reported_on", ""),
+                    row["status"] == "planned" and bool(row.get("outcome")),
                 )
             if page.next is None:
                 break
@@ -155,7 +173,7 @@ def _provider_request(operation: str) -> Iterator[None]:
 @contextmanager
 def _client(operation: str, space: str | None = None) -> Iterator[Geniffy]:
     key = _api_key()
-    with _provider_request(operation), _http_client() as http:
+    with trace.stage(operation), _provider_request(operation), _http_client() as http:
         yield Geniffy(
             api_key=key,
             base_url=DEFAULT_BASE_URL,
@@ -225,6 +243,7 @@ def remember(
             external_id=external_id,
             labels=labels,
         )
+        trace.source(event_id or str(source.id))
         return source.id
 
 
@@ -262,6 +281,7 @@ def list_plots(farmer_id: str) -> list[Plot]:
                 labels = source.labels
                 if labels.get("record_type") != PLOT_SOURCE_LABEL["record_type"]:
                     continue
+                trace.source("plot:" + labels["plot_id"])
                 plots.append(
                     Plot(
                         plot_id=labels["plot_id"],
@@ -275,6 +295,62 @@ def list_plots(farmer_id: str) -> list[Plot]:
                 )
             if page.next is None:
                 return plots
+            cursor = page.next
+
+
+@dataclass(frozen=True)
+class DamageReport:
+    drill_id: str
+    plot_id: str
+    plot_name: str
+    crop: str
+    day: str
+    level: str
+
+
+def save_damage(farmer_id: str, report: DamageReport) -> str:
+    """Simulation records never enter the operational advice space."""
+    if report.level not in ("none", "some", "severe"):
+        raise ValueError("Unknown damage level")
+    return remember(
+        "drill_" + farmer_id,
+        f"SIMULATED · Gosaba cyclone exercise · {report.crop} · damage {report.level}",
+        plot_label=report.plot_name,
+        date=report.day,
+        event_id=f"drill:{report.drill_id}:{report.plot_id}",
+        labels={
+            "record_type": "simulated_damage",
+            "drill_id": report.drill_id,
+            "plot_id": report.plot_id,
+            "plot_name": report.plot_name,
+            "crop": report.crop,
+            "day": report.day,
+            "level": report.level,
+        },
+    )
+
+
+def list_damage(farmer_id: str) -> list[DamageReport]:
+    reports = {}
+    with _client("simulation reports", space_for("drill_" + farmer_id)) as client:
+        cursor = 0
+        while True:
+            page = client.sources.list(labels={"record_type": "simulated_damage"}, cursor=cursor)
+            for source in page.sources:
+                row = source.labels
+                if row.get("record_type") != "simulated_damage":
+                    continue
+                item = DamageReport(
+                    row["drill_id"],
+                    row["plot_id"],
+                    row["plot_name"],
+                    row["crop"],
+                    row["day"],
+                    row["level"],
+                )
+                reports[item.drill_id, item.plot_id] = item
+            if page.next is None:
+                return sorted(reports.values(), key=lambda r: r.day, reverse=True)
             cursor = page.next
 
 

@@ -2,13 +2,16 @@
 
 import argparse
 import asyncio
+import io
 import logging
+from pathlib import Path
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import (
     BotCommand,
+    BufferedInputFile,
     CallbackQuery,
     ErrorEvent,
     InlineKeyboardButton,
@@ -17,27 +20,46 @@ from aiogram.types import (
     Message,
 )
 from aiogram.utils.token import TokenValidationError
+from aiohttp import ClientError
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import get_settings
 from app.db.store import OperationalStore
+from app.memory import DiaryMemoryError
 from app.orchestrator import DiaryOrchestrator, Reply
+from app.scheduler import drills
+from app.scheduler.followups import FollowUps, local
+from app.speech import audio
+from app.speech.bengali import spoken_reply
 
 log = logging.getLogger(__name__)
 
 COMMANDS = [
-    BotCommand(command="language", description="ভাষা বদলান · Change language"),
+    BotCommand(command="help", description="ব্যবহার নির্দেশিকা · Features and examples"),
     BotCommand(command="start", description="ফসল খাতা খুলুন · Start"),
+    BotCommand(command="plot", description="নতুন জমি যোগ করুন · Add a plot"),
     BotCommand(command="diary", description="আমার খাতা দেখুন বা সংশোধন করুন · View or edit diary"),
-    BotCommand(command="ask", description="জমির পরামর্শ · Ask about a plot"),
+    BotCommand(command="ask", description="ধান ও আলুর জমিতে জল · Rice and potato water checks"),
     BotCommand(command="work", description="কাজ লিখুন · Log work or a plan"),
     BotCommand(command="history", description="কাজের হিসাব · Check work and open plans"),
-    BotCommand(command="plot", description="নতুন জমি যোগ করুন · Add a plot"),
+    BotCommand(command="drill", description="মহড়া · SIMULATED cyclone practice"),
+    BotCommand(command="reminders", description="কাজের পরে খোঁজ নিন · Manage check-ins"),
+    BotCommand(command="voice", description="বাংলায় কথা বলুন · Enable Bengali voice"),
+    BotCommand(command="text", description="ভয়েস বন্ধ করুন · Text only"),
+    BotCommand(command="language", description="ভাষা বদলান · Change language"),
     BotCommand(command="cancel", description="বর্তমান কাজ বাতিল করুন · Cancel"),
     BotCommand(command="forget", description="খাতা মুছে দিন · Delete diary"),
 ]
 
 
-async def send_reply(message: Message, reply: Reply) -> None:
+class VoiceBuffer(io.BytesIO):
+    def write(self, data):
+        if self.tell() + len(data) > audio.MAX_BYTES:
+            raise audio.SpeechError("Download too large")
+        return super().write(data)
+
+
+async def send_reply(message: Message, reply: Reply, *, voice: bool = False) -> None:
     markup = None
     if reply.buttons:
         markup = InlineKeyboardMarkup(
@@ -46,6 +68,24 @@ async def send_reply(message: Message, reply: Reply) -> None:
                 for button in reply.buttons
             ],
         )
+    if (
+        voice
+        and get_settings().tts_backend == "piper"
+        and "112" not in reply.text
+        and "SIMULATED" not in reply.text
+    ):
+        try:
+            data = await asyncio.to_thread(audio.speak, spoken_reply(reply.text))
+            short = len(reply.text) <= 100 and reply.text.count("\n") <= 1
+            await message.answer_voice(
+                BufferedInputFile(data, filename="reply.ogg"),
+                caption=reply.text if short else "ফসল খাতা · বিস্তারিত নিচে দেখুন।",
+                reply_markup=markup if short else None,
+            )
+            if short:
+                return
+        except (audio.SpeechError, TelegramAPIError, TimeoutError):
+            log.warning("Voice reply unavailable, using text")
     await message.answer(
         reply.text, reply_markup=markup, link_preview_options=LinkPreviewOptions(is_disabled=True)
     )
@@ -62,7 +102,37 @@ def diary_router(diary: DiaryOrchestrator) -> Router:
             str(message.from_user.id),
             text=message.text,
         )
-        await send_reply(message, reply)
+        voice = await asyncio.to_thread(diary.voice_enabled, str(message.from_user.id))
+        await send_reply(message, reply, voice=voice)
+
+    @router.message(F.chat.type == ChatType.PRIVATE, F.from_user, F.voice)
+    async def voice_message(message: Message) -> None:
+        assert message.from_user and message.voice and message.bot
+        user = str(message.from_user.id)
+        if not await asyncio.to_thread(diary.voice_enabled, user):
+            await message.answer(
+                "বাংলা বেছে নিয়ে /voice লিখুন। তারপর আবার বলুন।\nChoose Bengali and enable /voice before sending a note."
+            )
+            return
+        note = message.voice
+        if note.duration > audio.MAX_SECONDS or (note.file_size or 0) > audio.MAX_BYTES:
+            await message.answer("৩০ সেকেন্ডের মধ্যে ছোট বার্তা পাঠান বা লিখুন।")
+            return
+        try:
+            settings = get_settings()
+            if settings.asr_backend != "groq" or not settings.groq_api_key:
+                raise audio.SpeechError()
+            with VoiceBuffer() as buf:
+                async with asyncio.timeout(12):
+                    await message.bot.download(note, destination=buf, timeout=10)
+                transcript = await asyncio.to_thread(
+                    audio.transcribe, buf.getvalue(), settings.groq_api_key
+                )
+        except (audio.SpeechError, TelegramAPIError, ClientError, OSError):
+            await message.answer("কথাটি বুঝতে পারিনি। আবার বলুন বা লিখুন।")
+            return
+        reply = await asyncio.to_thread(diary.hear, user, transcript.text, transcript.uncertain)
+        await send_reply(message, reply, voice=True)
 
     @router.message(F.chat.type == ChatType.PRIVATE)
     async def unsupported_message(message: Message) -> None:
@@ -81,7 +151,8 @@ def diary_router(diary: DiaryOrchestrator) -> Router:
             str(query.from_user.id),
             callback=query.data,
         )
-        await send_reply(query.message, reply)
+        voice = await asyncio.to_thread(diary.voice_enabled, str(query.from_user.id))
+        await send_reply(query.message, reply, voice=voice)
 
     @router.error()
     async def report_update_error(event: ErrorEvent) -> None:
@@ -90,7 +161,113 @@ def diary_router(diary: DiaryOrchestrator) -> Router:
     return router
 
 
-async def run_bot(*, check_only: bool) -> None:
+async def deliver_due(bot: Bot, queue: FollowUps, lock: asyncio.Lock) -> None:
+    for event_id in await asyncio.to_thread(queue.due):
+        try:
+            job = await asyncio.to_thread(queue.get, event_id)
+            if job is None:
+                continue
+            pair = await asyncio.to_thread(queue.retrieve, job)
+            if not pair:
+                continue
+            plot, work = pair
+            english = await asyncio.to_thread(queue.store.language, job.farmer_id) == "en"
+            if english:
+                title = "One last check-in" if job.attempts else "Farm check-in"
+                question = (
+                    "What changed after this work?" if work.done else "Did you finish this task?"
+                )
+            else:
+                title = "শেষবার মনে করিয়ে দিচ্ছি" if job.attempts else "জমির খবর"
+                question = "কাজের পরে কী পরিবর্তন হয়েছে?" if work.done else "কাজটি করেছেন?"
+            markup = InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [
+                        InlineKeyboardButton(
+                            text="Report back" if english else "খবর দিন",
+                            callback_data="fk:check:" + event_id,
+                        )
+                    ]
+                ]
+            )
+            async with lock:
+                recipient = await asyncio.to_thread(queue.claim, job)
+                if recipient is not None:
+                    await bot.send_message(
+                        chat_id=recipient,
+                        text=f"🌱 {title}\n{plot.name} · {plot.crop}\n{work.day} · {work.note}\n\n{question}\n/reminders",
+                        reply_markup=markup,
+                        link_preview_options=LinkPreviewOptions(is_disabled=True),
+                        request_timeout=10,
+                    )
+        except (DiaryMemoryError, TelegramAPIError, TimeoutError) as error:
+            log.warning("Check-in unavailable (%s)", type(error).__name__)
+
+
+async def deliver_drills(
+    bot: Bot, queue: drills.Drills, lock: asyncio.Lock, *, hosted: bool
+) -> None:
+    for job in await asyncio.to_thread(queue.due, hosted):
+        try:
+            if not await asyncio.to_thread(queue.allowed, job.farmer_id):
+                continue
+            plots = await asyncio.to_thread(queue.plots, job.farmer_id, job)
+            if not plots:
+                await asyncio.to_thread(queue.advance, job, "ineligible")
+                continue
+            language = await asyncio.to_thread(queue.store.language, job.farmer_id)
+
+            def translate(bn, en, lang=language):
+                return en if lang == "en" else bn
+
+            if job.state == "queued":
+                text = drills.notice(queue.clock(), plots, translate)
+                label = translate("মহড়া খুলুন", "Open drill")
+            else:
+                text = (
+                    drills.banner(translate)
+                    + f"\n{local(job.issued_at):%Y-%m-%d} · "
+                    + translate(
+                        "গোসাবা · ৪৮ ঘণ্টা পরে কাল্পনিক ক্ষতির খবর দিন। বাইরে যাওয়ার প্রয়োজন নেই।",
+                        "Gosaba · 48-hour practice check. Report fictional damage without visiting the field.",
+                    )
+                )
+                label = translate("মহড়ার জমি বাছুন", "Choose practice plot")
+            markup = InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [InlineKeyboardButton(text=label, callback_data="fk:drill:" + job.id)]
+                ]
+            )
+            async with lock:
+                recipient = await asyncio.to_thread(queue.claim, job)
+                if recipient:
+                    await bot.send_message(
+                        chat_id=recipient,
+                        text=text,
+                        reply_markup=markup,
+                        link_preview_options=LinkPreviewOptions(is_disabled=True),
+                        request_timeout=10,
+                    )
+        except (DiaryMemoryError, TelegramAPIError, TimeoutError) as error:
+            log.warning("SIMULATED drill unavailable (%s)", type(error).__name__)
+
+
+async def poll_checkins(
+    bot: Bot, queue: FollowUps, lock: asyncio.Lock, heartbeat: Path | None = None
+) -> None:
+    exercises = drills.Drills(queue.store)
+    while True:
+        try:
+            await deliver_due(bot, queue, lock)
+            await deliver_drills(bot, exercises, lock, hosted=get_settings().demo_mode)
+            if heartbeat:
+                heartbeat.touch()
+        except SQLAlchemyError:
+            log.warning("Check-in storage unavailable")
+        await asyncio.sleep(60)
+
+
+async def run_bot(*, check_only: bool, heartbeat: Path | None = None) -> None:
     settings = get_settings()
     token = settings.telegram_bot_token.get_secret_value().strip()
     if not token:
@@ -112,13 +289,25 @@ async def run_bot(*, check_only: bool) -> None:
             diary = DiaryOrchestrator(OperationalStore.from_settings(settings))
             await bot.set_my_commands(COMMANDS)
             dispatcher = Dispatcher()
+            lock = asyncio.Lock()
+
+            @dispatcher.update.outer_middleware()
+            async def serial_update(handler, event, data):
+                async with lock:
+                    return await handler(event, data)
+
             dispatcher.include_router(diary_router(diary))
-            # Keep each draft and confirmation consistent with one active polling worker.
-            await dispatcher.start_polling(
-                bot,
-                handle_as_tasks=False,
-                allowed_updates=dispatcher.resolve_used_update_types(),
-            )
+            async with asyncio.TaskGroup() as tasks:
+                scheduler = tasks.create_task(poll_checkins(bot, diary.followups, lock, heartbeat))
+                try:
+                    await dispatcher.start_polling(
+                        bot,
+                        handle_as_tasks=False,
+                        close_bot_session=False,
+                        allowed_updates=dispatcher.resolve_used_update_types(),
+                    )
+                finally:
+                    scheduler.cancel()
     except (TelegramAPIError, TokenValidationError) as error:
         raise SystemExit(f"Telegram could not start ({type(error).__name__}).") from None
 
@@ -128,8 +317,9 @@ def main() -> None:
     parser.add_argument(
         "--check", action="store_true", help="Verify the bot token and print its public username."
     )
+    parser.add_argument("--heartbeat", type=Path, help="Update a container health file each cycle.")
     args = parser.parse_args()
-    asyncio.run(run_bot(check_only=args.check))
+    asyncio.run(run_bot(check_only=args.check, heartbeat=args.heartbeat))
 
 
 if __name__ == "__main__":

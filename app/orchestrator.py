@@ -1,17 +1,22 @@
 """Bilingual diary turns shared by the messaging channel and local acceptance tests."""
 
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from secrets import token_urlsafe
 from time import monotonic
 from uuid import uuid4
 
 from app import memory
+from app.admin import trace
 from app.advice import guide
+from app.config import get_settings
 from app.db.models import ConsentScope, OnboardingState
 from app.db.store import OperationalStore
 from app.memory import DiaryMemoryError, Plot
+from app.scheduler import drills
+from app.scheduler.followups import FollowUps, local
+from app.speech.bengali import normalize
 
 EN_FIELDS = ("Village", "Plot", "Crop", "Sowing or planting date")
 EN_QUESTIONS = (
@@ -71,6 +76,9 @@ class FieldTurn:
 
 @dataclass
 class Session:
+    destination: str = ""
+    voice: bool = False
+    heard: str | None = None
     turn: FieldTurn | None = None
     language: str | None = None
     seen: float = 0
@@ -99,6 +107,8 @@ class DiaryOrchestrator:
 
     def __init__(self, store: OperationalStore, *, channel: str = "telegram") -> None:
         self.store = store
+        self.followups = FollowUps(store)
+        self.drills = drills.Drills(store)
         self.channel = channel
         self._sessions: OrderedDict[str, Session] = OrderedDict()
 
@@ -115,7 +125,56 @@ class DiaryOrchestrator:
             self._sessions.popitem(last=False)
         return session
 
+    def voice_enabled(self, user: str) -> bool:
+        farmer = self.store.find_farmer(self.channel, user)
+        if not farmer:
+            return False
+        session = self._session(farmer)
+        return (
+            session.voice
+            and session.language == "bn"
+            and self.store.has_consent(farmer, ConsentScope.MEMORY)
+            and not self.store.diary_deletion_pending(farmer)
+        )
+
+    def hear(self, user: str, text: str, uncertain: bool) -> Reply:
+        """Stage speech separately. A transcript cannot directly save or erase data."""
+        if not self.voice_enabled(user):
+            return Reply("বাংলা বেছে নিয়ে /voice লিখুন। Choose Bengali and type /voice.")
+        farmer = self.store.find_farmer(self.channel, user)
+        assert farmer
+        session = self._session(farmer)
+        if guide.emergency(text):
+            return self.handle(user, text=text)
+        context = "question"
+        if session.draft:
+            context = {2: "crop", 3: "date"}.get(session.draft.question, "name")
+        elif session.turn and session.turn.mode == "work":
+            context = "date" if session.turn.done is not None else "work"
+        value = normalize(text, context)
+        if not value or value.startswith("/") or value in ("ভুলে যাও", "আমার খাতা", "হ্যাঁ", "না"):
+            return Reply("এই কাজের জন্য বোতাম চাপুন বা লিখুন।", session.buttons)
+        prefix = "ঠিক শুনেছি কি?" if uncertain else "আমি শুনেছি"
+        reply = self._reply(
+            session,
+            f"{prefix} · {value}\nএই কথাটি ব্যবহার করব?",
+            ("হ্যাঁ, ব্যবহার করুন", "heard", None),
+            ("আবার বলব", "repeat", None),
+        )
+        session.heard = value
+        return reply
+
     def handle(self, channel_user_id: str, *, text: str = "", callback: str | None = None) -> Reply:
+        settings = get_settings()
+        if settings.demo_mode:
+            farmer = self.store.find_farmer(self.channel, channel_user_id)
+            if farmer and (farmer in settings.demo_farmer_ids or self.channel == "inspector"):
+                kind = "Button" if callback else "Command" if text.startswith("/") else "Text"
+                with trace.capture(self.store, farmer, kind):
+                    return self._handle(channel_user_id, text, callback)
+        return self._handle(channel_user_id, text, callback)
+
+    def _handle(self, channel_user_id: str, text: str, callback: str | None) -> Reply:
         farmer_id = self.store.find_farmer(self.channel, channel_user_id)
         if farmer_id is None:
             if callback is not None:
@@ -123,6 +182,7 @@ class DiaryOrchestrator:
             farmer_id = self.store.get_or_create_farmer(self.channel, channel_user_id)
         session = self._session(farmer_id)
         if text and guide.emergency(text):
+            trace.flag("Emergency referral")
             session.turn = None
             session.draft = None
             return self._reply(
@@ -141,18 +201,23 @@ class DiaryOrchestrator:
             else:
                 language = None
             if language:
+                if language != "bn":
+                    session.voice = False
                 self.store.set_language(farmer_id, language)
                 session.language = language
                 callback = None
-                text = "/help"
             elif callback is None and (
                 command in ("/start", "/language")
                 or not session.language
                 or (choosing and command not in ("/forget", "/cancel"))
             ):
+                session.voice = False
                 return self._reply(
                     session,
-                    "ফসল খাতা · Foshol Khata\n\nকোন ভাষায় এগিয়ে যেতে চান?\nWhich language would you like to use?",
+                    "🌱 ফসল খাতা · Foshol Khata\n"
+                    "জমি, ফসল আর চাষের কাজের হিসাব রাখুন।\n"
+                    "Keep track of your plots, crops and farm work.\n\n"
+                    "কোন ভাষায় এগিয়ে যেতে চান?\nWhich language would you like to use?",
                     ("বাংলা", "language", "bn"),
                     ("English", "language", "en"),
                 )
@@ -167,13 +232,41 @@ class DiaryOrchestrator:
                     ),
                     (session.t("আবার মোছার চেষ্টা করুন", "Retry deletion"), "delete_commit", None),
                 )
+            if language:
+                next_step = self._continue_diary(farmer_id, session)
+                return Reply(self._guide(session) + "\n\n" + next_step.text, next_step.buttons)
             if callback is not None:
+                if callback.startswith("fk:drill:"):
+                    return self._drill(
+                        farmer_id,
+                        channel_user_id,
+                        session,
+                        "open",
+                        callback.removeprefix("fk:drill:"),
+                    )
+                if callback.startswith("fk:check:"):
+                    return self._check(farmer_id, session, callback.removeprefix("fk:check:"))
                 selected = session.actions.get(callback)
                 if selected is None:
                     return self._expired()
+                if selected[0].startswith("sim_"):
+                    return self._drill(
+                        farmer_id, channel_user_id, session, selected[0][4:], str(selected[1] or "")
+                    )
+                if (
+                    selected[0] == "field_save"
+                    and self.channel == "telegram"
+                    and self.followups.allowed(farmer_id)
+                ):
+                    session.destination = self.store.delivery_cipher.encrypt(
+                        channel_user_id.encode()
+                    ).decode()
                 return self._action(farmer_id, session, *selected)
+            if command == "/drill":
+                return self._drill(farmer_id, channel_user_id, session)
             return self._text(farmer_id, session, text.strip())
         except DiaryMemoryError:
+            trace.flag("Memory unavailable")
             return Reply(
                 session.t(
                     "খাতার সঙ্গে এখন যোগাযোগ হচ্ছে না। একটু পরে আবার চেষ্টা করুন।",
@@ -190,6 +283,7 @@ class DiaryOrchestrator:
 
     @staticmethod
     def _reply(session: Session, text: str, *actions: SessionAction) -> Reply:
+        session.heard = None
         session.actions = {}
         buttons = []
         for label, action, value in actions:
@@ -198,6 +292,43 @@ class DiaryOrchestrator:
             buttons.append(Button(label, callback))
         session.buttons = tuple(buttons)
         return Reply(text, session.buttons)
+
+    @staticmethod
+    def _guide(session: Session) -> str:
+        return session.t(
+            "🌾 ফসল খাতা কীভাবে ব্যবহার করবেন\n\n"
+            "🌱 /plot — জমির নাম, ফসল আর বোনার তারিখ লিখুন।\n"
+            "📖 /diary — জমির তথ্য দেখুন বা ভুল শুধরে নিন।\n"
+            "📝 /work — কী করেছেন বা কী করবেন, তারিখসহ লিখুন।\n"
+            "✅ /history — আগের কাজ দেখুন বা পরিকল্পিত কাজ শেষ হলে জানান।\n"
+            "🔔 /reminders — কাজের পরের দিন খোঁজ নেওয়া চালু বা বন্ধ করুন।\n"
+            "🌀 /drill — গোসাবার কাল্পনিক ঘূর্ণিঝড় মহড়া। আসল সতর্কতা নয়।\n"
+            "💧 /ask — ধান বা আলুর জমিতে জল নিয়ে কী দেখবেন জানুন। যেমন, “আজ কী দেখব?”\n\n"
+            "🎙 /voice — বাংলায় কথা বলুন। কী শুনেছি মিলিয়ে নিন। শুধু লিখতে /text চাপুন।\n\n"
+            "ভাষা বদলাতে /language · চলতি কাজ বাতিল করতে /cancel\n"
+            "খাতা মুছতে /forget · এই নির্দেশিকা আবার দেখতে /help",
+            "🌾 Your guide to Foshol Khata\n\n"
+            "🌱 /plot — Add a plot, crop and planting date.\n"
+            "📖 /diary — Review or correct your plot details.\n"
+            "📝 /work — Record a task you finished or plan to do, with its date.\n"
+            "✅ /history — Review past work or mark a plan complete.\n"
+            "🔔 /reminders — Turn next-day check-ins on or off.\n"
+            "🌀 /drill — Practice a simulated Gosaba cyclone and record sample damage.\n"
+            "💧 /ask — Get a water check for rice or potatoes. Try “What should I check today?”\n\n"
+            "🎙 For Bengali voice notes, choose বাংলা with /language, then tap /voice. "
+            "Use /text to return to typing.\n\n"
+            "/cancel stops the current task. /forget erases your diary after confirmation.\n"
+            "Tap /help anytime to see this guide again.",
+        )
+
+    def _continue_diary(self, farmer_id: str, session: Session) -> Reply:
+        if not self.store.has_consent(farmer_id, ConsentScope.MEMORY):
+            return self._consent(session)
+        if session.draft:
+            return self._ask_plot(session)
+        if session.turn:
+            return self._field(farmer_id, session)
+        return self._resume(farmer_id, session)
 
     def _consent(self, session: Session) -> Reply:
         return self._reply(
@@ -219,9 +350,19 @@ class DiaryOrchestrator:
             text or session.t("আপনার ফসল খাতায় কী করতে চান?", "What would you like to do?"),
             (session.t("আমার খাতা", "My Diary"), "diary", 0),
             *self._field_buttons(session),
+            *self._voice_buttons(session),
+            (session.t("কাজের পরে খোঁজ নিন", "Check-in settings"), "reminders", None),
             (session.t("নতুন জমি যোগ করুন", "Add a plot"), "add", None),
             (session.t("খাতা মুছুন", "Delete diary"), "forget", None),
         )
+
+    @staticmethod
+    def _voice_buttons(session: Session) -> list[SessionAction]:
+        if session.language != "bn":
+            return []
+        if session.voice:
+            return [("ভয়েস বন্ধ করুন", "voice_off", None)]
+        return [("বাংলায় কথা বলুন", "voice_prompt", None)]
 
     def _text(self, farmer_id: str, session: Session, text: str) -> Reply:
         command = text.split(maxsplit=1)[0].split("@", 1)[0].casefold() if text else ""
@@ -229,13 +370,8 @@ class DiaryOrchestrator:
         if command == "/forget" or text == "ভুলে যাও":
             return self._action(farmer_id, session, "forget", None)
         if command == "/help":
-            if not has_consent:
-                return self._consent(session)
-            if session.draft:
-                return self._ask_plot(session)
-            if session.turn:
-                return self._field(farmer_id, session)
-            return self._resume(farmer_id, session)
+            # Leave active read-backs and their confirmation buttons intact.
+            return Reply(self._guide(session))
         if not has_consent:
             for word, action in (("হ্যাঁ", "consent"), ("না", "decline")):
                 if (
@@ -246,6 +382,17 @@ class DiaryOrchestrator:
             return self._consent(session)
         if command == "/diary" or text == session.t("আমার খাতা", "My Diary"):
             return self._diary(farmer_id, session)
+        if command == "/reminders":
+            return self._action(farmer_id, session, "reminders", None)
+        if command in ("/voice", "/text"):
+            if session.language != "bn":
+                return Reply(
+                    "Voice notes are available in Bengali. Use /language to switch.",
+                    session.buttons,
+                )
+            return self._action(
+                farmer_id, session, "voice_prompt" if command == "/voice" else "voice_off", None
+            )
         if command == "/plot":
             return self._add_plot(session)
         if command == "/cancel":
@@ -261,6 +408,8 @@ class DiaryOrchestrator:
             if text.casefold() in ("হ্যাঁ", "yes"):
                 return self._save(farmer_id, session)
             return self._ask_plot(session)
+        if session.turn and session.turn.mode == "history" and session.turn.plot:
+            session.turn = None
         if session.turn:
             return self._field(farmer_id, session, "input", text)
         if (
@@ -324,6 +473,73 @@ class DiaryOrchestrator:
             )
         if not self.store.has_consent(farmer_id, ConsentScope.MEMORY):
             return self._consent(session)
+        if action == "reminders":
+            enabled = self.followups.allowed(farmer_id)
+            return self._reply(
+                session,
+                session.t(
+                    "নতুন কাজ খাতায় রাখলে কাজের পরদিন সকাল ৯টায় (ভারতীয় সময়) এই চ্যাটে জমি ও কাজের নামসহ খোঁজ নেব। উত্তর না পেলে পরদিন আর একবার। চ্যাট আইডি এনক্রিপ্ট করে রাখব। /reminders দিয়ে বন্ধ করতে পারবেন।",
+                    "For new entries, I’ll ask about the plot and task here at 9 am IST the day after the work. If unanswered, I’ll ask once more the following day. Your chat ID is encrypted. Use /reminders to stop and cancel pending messages.",
+                ),
+                (
+                    session.t("বন্ধ করুন", "Turn off") if enabled else session.t("চালু করুন", "Turn on"),
+                    "reminders_off" if enabled else "reminders_on",
+                    None,
+                ),
+                (session.t("ফিরে যান", "Back"), "resume", None),
+            )
+        if action == "resume":
+            return self._continue_diary(farmer_id, session)
+        if action in ("reminders_on", "reminders_off"):
+            if action == "reminders_on":
+                self.store.grant_consent(
+                    farmer_id,
+                    ConsentScope.REMINDERS,
+                    version="check-v1",
+                    language=session.language or "bn",
+                )
+                message = session.t("নতুন কাজের খোঁজ নেওয়া চালু হয়েছে।", "Check-ins are on for new work.")
+            else:
+                self.store.revoke_consent(farmer_id, ConsentScope.REMINDERS)
+                session.destination = ""
+                message = session.t(
+                    "আর খোঁজ নেব না।", "Check-ins are off. Pending messages cancelled."
+                )
+            prompt = self._continue_diary(farmer_id, session)
+            return Reply(message + "\n\n" + prompt.text, prompt.buttons)
+        if action.startswith("check_") and isinstance(value, str):
+            return self._check(farmer_id, session, value, action)
+        if action == "voice_prompt":
+            session.voice = False
+            return self._reply(
+                session,
+                "কথা লিখে নিতে আপনার অডিও Groq-এ পাঠানো হবে। আমাদের সার্ভারে অডিও ফাইল রাখা হবে না। "
+                "এই সেশনে রাজি? বন্ধ করতে /text লিখুন।",
+                ("হ্যাঁ, ভয়েস চালু করুন", "voice_on", None),
+                ("শুধু লিখব", "voice_off", None),
+            )
+        if action in ("voice_on", "voice_off", "repeat"):
+            if action != "repeat":
+                session.voice = action == "voice_on" and session.language == "bn"
+            return self._continue_diary(farmer_id, session)
+        if action == "heard":
+            value = session.heard
+            if not value or not session.voice:
+                return self._expired()
+            if (
+                session.draft
+                and session.draft.question == 3
+                and value in ("আজ", "আজকে", "তারিখ জানা নেই")
+            ):
+                return self._capture(
+                    session, None if value == "তারিখ জানা নেই" else _today().isoformat()
+                )
+            turn = session.turn
+            if turn and turn.mode == "work" and turn.done is not None and not turn.work:
+                offset = {"আজ": 0, "আজকে": 0, "গতকাল": -1, "আগামীকাল": 1}.get(value)
+                if offset is not None:
+                    value = (_today() + timedelta(days=offset)).isoformat()
+            return self._text(farmer_id, session, value)
         if action == "cancel":
             return self._menu(session, session.t("বর্তমান কাজটি বাতিল হয়েছে।", "Cancelled."))
         if action == "add":
@@ -352,6 +568,8 @@ class DiaryOrchestrator:
         return self._expired()
 
     def _erase(self, farmer_id: str, session: Session) -> Reply:
+        if self.drills.has_records(farmer_id):
+            memory.forget("drill_" + farmer_id)
         memory.forget(farmer_id)
         self.store.delete_farmer(farmer_id)
         self._sessions.pop(farmer_id, None)
@@ -380,6 +598,8 @@ class DiaryOrchestrator:
                 (session.t("বাতিল", "Cancel"), "cancel", None),
             )
         buttons: list[SessionAction] = [(session.t("বাতিল", "Cancel"), "cancel", None)]
+        if draft.question == 0:
+            buttons[:0] = self._voice_buttons(session)
         if draft.question == 3:
             buttons[:0] = [
                 (session.t("আজ", "Today"), "today", None),
@@ -469,11 +689,201 @@ class DiaryOrchestrator:
                 (session.t("খাতা মুছুন", "Delete diary"), "forget", None),
             ]
         )
+        try:
+            damage = memory.list_damage(farmer_id) if self.drills.has_records(farmer_id) else []
+            warning = ""
+        except DiaryMemoryError:
+            damage = []
+            warning = (
+                drills.banner(session.t)
+                + "\n"
+                + session.t(
+                    "মহড়ার তথ্য এখন পাওয়া যাচ্ছে না।", "Practice reports are temporarily unavailable."
+                )
+                + "\n\n"
+            )
+        entries = []
+        for plot in visible_plots:
+            line = _plot_text(plot, session)
+            reports = [r for r in damage if r.plot_id == plot.plot_id]
+            if reports:
+                line += "\n" + drills.banner(session.t)
+                for r in reports[:3]:
+                    line += f"\n{r.day} · {r.crop} · " + drills.severity(r.level, session.t)
+            entries.append(line)
         return self._reply(
             session,
-            session.t("আমার খাতা\n\n", "My Diary\n\n")
-            + "\n\n".join(_plot_text(plot, session) for plot in visible_plots),
+            session.t("আমার খাতা\n\n", "My Diary\n\n") + warning + "\n\n".join(entries),
             *actions,
+        )
+
+    def _drill(
+        self, farmer: str, user: str, session: Session, step: str = "start", data: str = ""
+    ) -> Reply:
+        t = session.t
+        prefix = drills.banner(t) + "\n"
+        if not self.drills.allowed(farmer):
+            return Reply(
+                prefix + t("আগে /start দিয়ে খাতা খুলুন।", "Open your diary with /start first.")
+            )
+        if session.draft or session.heard or (session.turn and session.turn.mode != "history"):
+            return Reply(
+                prefix
+                + t(
+                    "আগে চলতি কাজ শেষ করুন অথবা /cancel লিখুন।",
+                    "Finish the current entry or use /cancel first.",
+                ),
+                session.buttons,
+            )
+        session.turn = None
+        try:
+            return self._drill_screen(farmer, user, session, step, data)
+        except DiaryMemoryError:
+            return Reply(
+                prefix
+                + t(
+                    "খাতা খুলতে পারছি না। পরে /drill লিখুন।", "Diary unavailable. Try /drill again later."
+                ),
+                session.buttons,
+            )
+
+    def _drill_screen(
+        self, farmer: str, user: str, session: Session, step: str, data: str
+    ) -> Reply:
+        t = session.t
+        prefix = drills.banner(t) + "\n"
+        job = self.drills.active(farmer)
+        expired = Reply(prefix + t("মহড়া আবার খুলতে /drill লিখুন।", "Open /drill to continue."))
+        if step == "start" and not job:
+            options = [(t("এখন মহড়া শুরু করুন", "Start private drill"), "sim_run", None)]
+            if get_settings().demo_mode:
+                options.append((t("আয়োজকের মহড়ায় যোগ দিন", "Join hosted drill"), "sim_join", None))
+            return self._reply(
+                session,
+                prefix
+                + t(
+                    "গোসাবার নমুনা জমি ব্যবহার করুন। ধান বা আলুর জন্য মহড়ার নির্দেশনা ও ৪৮ ঘণ্টা পরে একটি প্রশ্ন পাবেন। চ্যাট আইডি এনক্রিপ্ট করে রাখব। উত্তর নিশ্চিত করলে আলাদা মহড়ার খাতায় রাখব। বন্ধ করতে /drill লিখুন।",
+                    "Use a sample plot in Gosaba. You’ll receive one practice message and a damage check 48 hours later. Your chat ID is encrypted. Confirmed results go in a separate practice record. Use /drill to stop.",
+                ),
+                *options,
+                (t("এখন নয়", "Not now"), "sim_exit", None),
+            )
+        if step == "exit":
+            return self._reply(session, prefix + t("মহড়া শুরু হয়নি।", "No exercise started."))
+        if step in ("run", "join"):
+            if job or (step == "join" and not get_settings().demo_mode):
+                return expired
+            enrolled = self.drills.enroll(farmer, user, step == "join")
+            if not enrolled:
+                return self._reply(
+                    session,
+                    prefix
+                    + t(
+                        "গোসাবায় কোনো জমি নেই। /plot দিয়ে গ্রামের নাম গোসাবা লিখে নমুনা জমি যোগ করুন।",
+                        "No matching plot. Use /plot to add a sample plot with Gosaba as the village.",
+                    ),
+                )
+            job, plots = enrolled
+            if step == "run":
+                return self._reply(
+                    session,
+                    drills.notice(job.issued_at, plots, t),
+                    (t("মহড়ায় ৪৮ ঘণ্টা এগোন", "Simulate 48 hours later"), "sim_skip", job.id),
+                    (t("মহড়া বন্ধ করুন", "Stop drill"), "sim_stop", job.id),
+                )
+        if not job or (data and data.split("|")[0] != job.id):
+            return expired
+        stop = (t("মহড়া বন্ধ করুন", "Stop drill"), "sim_stop", job.id)
+        if step == "stop":
+            self.drills.advance(job, "cancelled")
+            return self._reply(session, prefix + t("মহড়া বন্ধ হয়েছে।", "Drill cancelled."))
+        if job.state in ("waiting", "queued"):
+            return self._reply(
+                session,
+                prefix
+                + t(
+                    "আয়োজকের মহড়ার অপেক্ষায়। আমন্ত্রণ ২৪ ঘণ্টার জন্য।",
+                    "Waiting for the hosted exercise. Enrolment lasts 24 hours.",
+                ),
+                stop,
+            )
+        if job.state == "issued":
+            if step != "skip":
+                return self._reply(
+                    session,
+                    prefix
+                    + t(
+                        "ক্ষতির প্রশ্নের জন্য অপেক্ষা করুন বা সময় এগিয়ে নিন।",
+                        "Wait for the damage check or fast-forward the exercise.",
+                    ),
+                    (t("মহড়ায় ৪৮ ঘণ্টা এগোন", "Simulate 48 hours later"), "sim_skip", job.id),
+                    stop,
+                )
+            if not self.drills.advance(job, "review"):
+                return expired
+            job.state = "review"
+        if self.drills.clock() < job.issued_at + drills.WINDOW:
+            prefix += t("মহড়ায় ৪৮ ঘণ্টা এগিয়ে · ", "Simulated time +48h · ")
+        plots = self.drills.plots(farmer, job)
+        recorded = {r.plot_id for r in memory.list_damage(farmer) if r.drill_id == job.id}
+        pending = [p for p in plots if p.plot_id not in recorded]
+        if not pending:
+            self.drills.advance(job, "complete")
+            return self._reply(
+                session,
+                prefix + t("আর কোনো জমি বাকি নেই। /diary দেখুন।", "No plots left. See /diary."),
+            )
+        if step in ("skip", "open", "start", "choose"):
+            return self._reply(
+                session,
+                prefix + t("কাল্পনিক ক্ষতির জন্য জমি বাছুন।", "Choose a plot for simulated damage."),
+                *(
+                    (f"{i} · {p.name[:36]} · {p.crop[:18]}", "sim_plot", f"{job.id}|{p.plot_id}")
+                    for i, p in enumerate(pending[:8], 1)
+                ),
+                stop,
+            )
+        parts = data.split("|")
+        plot = next((p for p in pending if p.plot_id == parts[1]), None)
+        if not plot:
+            return expired
+        key = job.id + "|" + plot.plot_id
+        day = local(job.issued_at).date().isoformat()
+        heading = prefix + f"{day} · {plot.name} · {plot.crop}\n"
+        if step == "plot":
+            return self._reply(
+                session,
+                heading + t("মহড়ায় কতটা ক্ষতি হয়েছে?", "How much damage in this drill?"),
+                *(
+                    (drills.severity(k, t), "sim_review", key + "|" + k)
+                    for k in ("none", "some", "severe")
+                ),
+                (t("জমি বদলান", "Change plot"), "sim_choose", job.id),
+            )
+        level = parts[2]
+        description = heading + drills.severity(level, t)
+        if step == "review":
+            return self._reply(
+                session,
+                description + "\n" + t("মহড়ার খাতায় রাখব?", "Save this practice report?"),
+                (t("হ্যাঁ, রাখুন", "Confirm"), "sim_save", data),
+                (t("বদলান", "Change"), "sim_plot", key),
+                stop,
+            )
+        if step != "save":
+            return expired
+        memory.save_damage(farmer, self.drills.report(job, plot, level))
+        options = []
+        if len(pending) == 1:
+            self.drills.advance(job, "complete")
+        else:
+            options.append((t("পরের জমি", "Next plot"), "sim_choose", job.id))
+        return self._reply(
+            session,
+            description
+            + "\n"
+            + t("মহড়ার তথ্য রাখা হয়েছে। /diary দেখুন।", "Practice report saved. See /diary."),
+            *options,
         )
 
     @staticmethod
@@ -540,7 +950,8 @@ class DiaryOrchestrator:
                     back,
                 )
             records = memory.list_work(farmer_id, plot.plot_id)
-            return self._menu(session, guide.answer(plot, records, turn.text, _today(), t))
+            with trace.stage("Field guide"):
+                return self._menu(session, guide.answer(plot, records, turn.text, _today(), t))
         if turn.mode == "history":
             records = memory.list_work(farmer_id, plot.plot_id)
             if action == "field_finish":
@@ -643,9 +1054,20 @@ class DiaryOrchestrator:
             )
         if action == "field_save":
             memory.save_work(farmer_id, plot, turn.work)
+            due = self.followups.schedule(farmer_id, session.destination, turn.work)
+            session.destination = ""
+            hint = t(
+                "খোঁজ নেওয়া চালু করতে /reminders লিখুন।", "Enable future check-ins with /reminders."
+            )
+            if due:
+                hint = t("পরের বার খোঁজ নেব", "Next check-in") + f" · {local(due):%Y-%m-%d %H:%M} IST"
             return self._menu(
                 session,
-                t("কাজ খাতায় রাখা হয়েছে।", "Saved to your diary.") + "\n" + guide.line(turn.work, t),
+                t("কাজ খাতায় রাখা হয়েছে।", "Saved to your diary.")
+                + "\n"
+                + guide.line(turn.work, t)
+                + "\n"
+                + hint,
             )
         return self._reply(
             session,
@@ -656,6 +1078,80 @@ class DiaryOrchestrator:
             (t("হ্যাঁ, রাখুন", "Confirm"), "field_save", None),
             back,
         )
+
+    def _check(
+        self, farmer_id: str, session: Session, event_id: str, action: str = "check_open"
+    ) -> Reply:
+        t = session.t
+        job = self.followups.get(event_id, farmer_id)
+        if not job or not job.attempts:
+            return self._expired()
+        if session.turn and session.turn.mode == "history":
+            session.turn = None
+        if session.turn or session.draft or session.heard:
+            return Reply(
+                t(
+                    "চলতি কাজ শেষ করে বা /cancel দিয়ে আবার চাপুন।",
+                    "Finish your current entry or use /cancel, then tap the check-in again.",
+                ),
+                session.buttons,
+            )
+        pair = self.followups.retrieve(job)
+        if not pair:
+            return self._expired()
+        plot, work = pair
+        heading = f"{plot.name} · {plot.crop}\n{guide.line(work, t)}\n"
+        back = (t("পরে বলব", "Answer later"), "resume", None)
+        if action == "check_open" and not work.done:
+            return self._reply(
+                session,
+                heading + t("কাজটি করেছেন?", "Did you do this work?"),
+                (t("হ্যাঁ", "Yes"), "check_result", event_id),
+                (t("এখনও হয়নি", "Not yet"), "check_notyet", event_id),
+                back,
+            )
+        if action in ("check_open", "check_result"):
+            return self._reply(
+                session,
+                heading + t("কাজের পরে কী পরিবর্তন হয়েছে?", "What changed after the work?"),
+                *(
+                    (guide.outcome_label(k, t), "check_" + k, event_id)
+                    for k in ("better", "same", "worse")
+                ),
+                back,
+            )
+        result = action.split("_")[-1]
+        if result not in ("better", "same", "worse", "notyet"):
+            return self._expired()
+        if not action.startswith("check_save_"):
+            return self._reply(
+                session,
+                heading
+                + guide.outcome_label(result, t)
+                + "\n"
+                + t("এই উত্তর রাখব?", "Save this report?"),
+                (t("হ্যাঁ, রাখুন", "Confirm"), "check_save_" + result, event_id),
+                back,
+            )
+        updated = replace(
+            work,
+            outcome=result,
+            reported_on=local(self.followups.clock()).date().isoformat(),
+            planned=not work.done,
+            done=result != "notyet",
+        )
+        memory.save_work(farmer_id, plot, updated)
+        self.followups.finish(job, "answered")
+        message = t("উত্তর রাখা হয়েছে।", "Report saved.") + "\n" + guide.line(updated, t)
+        if result == "worse":
+            message += "\n" + t(
+                "আজই স্থানীয় কৃষি দপ্তরে যোগাযোগ করুন।", "Contact your local agriculture office today."
+            )
+        elif result == "same":
+            message += "\n" + t(
+                "আজ জল নিয়ে কী দেখবেন জানতে /ask চাপুন।", "Use /ask for today’s water check."
+            )
+        return self._menu(session, message)
 
     def _edit_plot(self, farmer_id: str, session: Session, plot_id: str) -> Reply:
         plot = next(

@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String
+from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -44,6 +44,16 @@ class Farmer(Base):
         default=OnboardingState.AWAITING_CONSENT,
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+
+class TurnTrace(Base):
+    __tablename__ = "turn_traces"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farmer_id: Mapped[str] = mapped_column(
+        ForeignKey("farmers.farmer_id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+    details: Mapped[str] = mapped_column(String)
 
 
 class Identity(Base):
@@ -90,3 +100,41 @@ class DiaryDeletion(Base):
         ForeignKey("farmers.farmer_id", ondelete="CASCADE"),
         primary_key=True,
     )
+
+
+class FollowUp(Base):
+    """Only routing and delivery state. The work and result stay in Geniffy."""
+
+    __tablename__ = "followups"
+    event_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    farmer_id: Mapped[str] = mapped_column(
+        ForeignKey("farmers.farmer_id", ondelete="CASCADE"), index=True
+    )
+    plot_id: Mapped[str] = mapped_column(String(32))
+    destination: Mapped[str | None] = mapped_column(String(256))
+    due_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    state: Mapped[str] = mapped_column(String(16), default="pending")
+
+
+class DrillEvent(Base):
+    __tablename__ = "drill_events"
+    event_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    issued_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class CycloneDrill(Base):
+    """One explicit enrolment and delivery receipt per farmer and exercise."""
+
+    __tablename__ = "cyclone_drills"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    farmer_id: Mapped[str] = mapped_column(
+        ForeignKey("farmers.farmer_id", ondelete="CASCADE"), index=True
+    )
+    event_id: Mapped[str] = mapped_column(String(64))
+    state: Mapped[str] = mapped_column(String(16))
+    destination: Mapped[str | None] = mapped_column(String(256))
+    due_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    issued_at: Mapped[datetime | None] = mapped_column(DateTime)
+    plots: Mapped[str] = mapped_column(String)
+    __table_args__ = (UniqueConstraint("farmer_id", "event_id", name="uq_drill_delivery"),)

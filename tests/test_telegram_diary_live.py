@@ -1,6 +1,7 @@
 """Opt-in Phase 3 acceptance using local synthetic turns and a disposable Geniffy space."""
 
 import os
+from dataclasses import replace
 from uuid import uuid4
 
 import pytest
@@ -65,6 +66,12 @@ def test_bengali_diary_against_geniffy(tmp_path):
         assert "রাখা হয়েছে" in choose(review, "হ্যাঁ, রাখুন").text
         (done,) = memory.list_work(farmer_id, stored.plot_id)
         assert done.done and done.note == "আল দেখা"
+        report = replace(done, outcome="better", reported_on=done.day)
+        memory.save_work(farmer_id, updated, report)
+        memory.save_work(farmer_id, updated, report)
+        assert memory.list_work(farmer_id, stored.plot_id) == [report]
+        diary = DiaryOrchestrator(store, channel="test")
+        assert "উন্নতি" in diary.handle(user, text="/history").text
         first = diary.handle(user, text="/forget")
         last = choose(first, "এগিয়ে যান")
         assert "মুছে গেছে" in choose(last, "হ্যাঁ, সব মুছুন").text
@@ -79,3 +86,18 @@ def test_bengali_diary_against_geniffy(tmp_path):
                 memory.forget(farmer_id)
         finally:
             engine.dispose()
+
+
+@pytest.mark.skipif(os.environ.get("RUN_GENIFFY_LIVE") != "1", reason="Live Geniffy is opt-in")
+def test_isolated_simulation_reports():
+    farmer = uuid4().hex
+    report = memory.DamageReport(uuid4().hex, uuid4().hex, "মাঠ", "ধান", "2026-12-14", "some")
+    try:
+        assert memory.list_damage(farmer) == []
+        memory.save_damage(farmer, report)
+        memory.save_damage(farmer, report)
+        assert memory.list_damage(farmer) == [report]
+        assert memory.list_plots(farmer) == []
+    finally:
+        memory.forget("drill_" + farmer)
+    assert memory.list_damage(farmer) == []

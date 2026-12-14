@@ -37,6 +37,7 @@ def test_english_and_language_switch(tmp_path, monkeypatch):
         first = say("/start website")
         assert [b.label for b in first.buttons] == ["বাংলা", "English"]
         consent = tap(first, "English")
+        assert "/work" in consent.text and "What should I check today?" in consent.text
         assert "Geniffy" in consent.text
         assert "village" in tap(consent, "Yes, I agree").text
         say("Gosaba")
@@ -46,10 +47,13 @@ def test_english_and_language_switch(tmp_path, monkeypatch):
         say("Rice")
         assert "DD/MM/YYYY" in say("31/02/2024").text
         preview = say("01/03/2024")
+        assert "/history" in say("/help").text
         assert "Gosaba" in preview.text and "01/03/2024" in preview.text
         assert not plots
         tap(preview, "Yes, save to diary")
         diary = DiaryOrchestrator(store)
+        returning = tap(say("/start"), "English")
+        assert "/help" in returning.text and "Geniffy" not in returning.text
         book = say("/diary")
         assert "My Diary" in book.text
         tap(tap(book, "Edit · North"), "Crop")
@@ -103,6 +107,7 @@ def test_diary_consent_confirmation_correction_and_forgetting(tmp_path, monkeypa
         user = "123456"
         start = diary.handle(user, text="/start website")
         start = choose(diary, user, start, "বাংলা")
+        assert "আজ কী দেখব?" in start.text and "/voice" in start.text
         assert "সম্মতি" in start.text
         declined = choose(diary, user, start, "না, এখন নয়")
         assert "তথ্য রাখা হবে না" in declined.text

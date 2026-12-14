@@ -2,9 +2,11 @@
 
 import hmac
 import re
+from base64 import urlsafe_b64encode
 from hashlib import sha256
 from uuid import uuid4
 
+from cryptography.fernet import Fernet
 from sqlalchemy import Engine, create_engine, delete, event, or_, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
@@ -14,8 +16,10 @@ from app.config import Settings
 from app.db.models import (
     Consent,
     ConsentScope,
+    CycloneDrill,
     DiaryDeletion,
     Farmer,
+    FollowUp,
     Identity,
     OnboardingState,
     utc_now,
@@ -44,6 +48,11 @@ class OperationalStore:
             )
         self._identity_secret = identity_secret.encode()
         self._sessions = sessionmaker(engine)
+        self.delivery_cipher = Fernet(
+            urlsafe_b64encode(
+                hmac.digest(self._identity_secret, b"foshol-khata:telegram-delivery:v1", "sha256")
+            )
+        )
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "OperationalStore":
@@ -145,6 +154,8 @@ class OperationalStore:
 
     def revoke_consent(self, farmer_id: str, scope: ConsentScope) -> None:
         with self._sessions.begin() as session:
+            if scope in (ConsentScope.MEMORY, ConsentScope.REMINDERS):
+                session.execute(delete(FollowUp).where(FollowUp.farmer_id == farmer_id))
             session.execute(
                 update(Consent)
                 .where(
@@ -155,6 +166,11 @@ class OperationalStore:
                 .values(revoked_at=utc_now())
             )
             if scope == ConsentScope.MEMORY:
+                session.execute(
+                    update(CycloneDrill)
+                    .where(CycloneDrill.farmer_id == farmer_id)
+                    .values(state="cancelled", destination=None)
+                )
                 session.execute(
                     update(Farmer)
                     .where(Farmer.farmer_id == farmer_id)
@@ -199,6 +215,12 @@ class OperationalStore:
 
     def begin_diary_deletion(self, farmer_id: str) -> None:
         with self._sessions.begin() as session:
+            session.execute(
+                update(CycloneDrill)
+                .where(CycloneDrill.farmer_id == farmer_id)
+                .values(state="cancelled", destination=None)
+            )
+            session.execute(delete(FollowUp).where(FollowUp.farmer_id == farmer_id))
             session.execute(
                 insert(DiaryDeletion).values(farmer_id=farmer_id).on_conflict_do_nothing()
             )

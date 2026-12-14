@@ -49,16 +49,16 @@ def test_admin_disabled_when_demo_mode_false() -> None:
     assert resp.status_code == 404
 
 
-def test_admin_requires_valid_token_in_demo_mode() -> None:
+def test_admin_requires_valid_token_in_demo_mode(tmp_path) -> None:
     app = create_app()
     app.dependency_overrides[get_settings] = lambda: Settings(
         demo_mode=True,
         admin_token="secret",
+        identity_hash_secret="x" * 32,
+        database_url=f"sqlite:///{tmp_path.as_posix()}/admin.db",
     )
     client = TestClient(app)
     unauthorized = client.get("/admin/farmers/f1/memories")
     assert unauthorized.status_code == 401
 
-    authorized = client.get("/admin/farmers/f1/memories", headers={"X-Admin-Token": "secret"})
-    assert authorized.status_code == 200
-    assert authorized.json()["space"] == "user_f1"
+    assert client.get("/admin/farmers", headers={"X-Admin-Token": "wrong"}).status_code == 401

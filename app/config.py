@@ -24,10 +24,11 @@ class Settings(BaseSettings):
 
     admin_token: str = ""
     demo_mode: bool = False
+    demo_farmer_ids: list[str] = []
 
     database_url: str = "sqlite:///./foshol.db"
-    asr_backend: str = "indicconformer"
-    tts_backend: str = "mms"
+    asr_backend: str = "groq"
+    tts_backend: str = "piper"
     log_level: str = "INFO"
 
     cors_origins: list[str] = ["http://localhost:3000"]
