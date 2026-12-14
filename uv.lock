@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
@@ -527,7 +527,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.14.0" },
     { name = "cryptography", specifier = ">=46" },
     { name = "fastapi", specifier = ">=0.115.0" },
-    { name = "geniffy", specifier = ">=0.3.0,<0.4" },
+    { name = "geniffy", specifier = ">=0.3.0,<0.8" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "imageio-ffmpeg", specifier = ">=0.6,<0.7" },
     { name = "piper-tts", specifier = ">=1.9,<2" },
@@ -652,14 +652,14 @@ wheels = [
 
 [[package]]
 name = "geniffy"
-version = "0.3.0"
+version = "0.7.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8a/68/0c10d3b2586822862cb33ce302c5e85c4f86b139454a4b45625c09917ed7/geniffy-0.3.0.tar.gz", hash = "sha256:8170519fa9ad1979f2ab2d71846b31118c2b9de2327ee078051699b191b937ad", size = 42155, upload-time = "2026-10-06T04:54:36.915Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/02/c7/18a26b12c016679cc3732ebdd77d90f3bded1c33f61c3635887fa00bee22/geniffy-0.7.0.tar.gz", hash = "sha256:9bf490f04bfcd26076d42da4b28066db2b567e57ecd12a0e04231e95d8df6205", size = 88536, upload-time = "2026-12-05T05:00:37.068Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ea/5f/1facb0d4ab49795fcd34f01bfe230720328f8f38d93b72ed139b314efcc4/geniffy-0.3.0-py3-none-any.whl", hash = "sha256:1bd1b61336595a0f6353a5157cf078d497610552fae13dda8345a9cb93c142e2", size = 26406, upload-time = "2026-10-06T04:54:35.726Z" },
+    { url = "https://files.pythonhosted.org/packages/47/91/d5ac203d5e114bcb81a65bdbf0399b726ebce98ea6cd98effeb427179a54/geniffy-0.7.0-py3-none-any.whl", hash = "sha256:561a67f17d3ef9407f7d71352bd440b5c34dd57b3d24ff080de49945e4ffb4ac", size = 52044, upload-time = "2026-12-05T05:00:35.842Z" },
 ]
 
 [[package]]
