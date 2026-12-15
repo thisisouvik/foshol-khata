@@ -33,7 +33,28 @@ web/build/
 npm-debug.log*
 
 # OS & Editors
+~$*
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
+
+# Local report drafts, render checks and generated replay subtitles
+/tmp/
+/output/*.docx
+/output/pdf/foshol-khata-group-project-report.pdf
+/eval_runs/replay.ass
+/eval/.gitkeep
+
+# Unused create-next-app scaffold and local alternate artwork
+/web/README.md
+/web/public/file.svg
+/web/public/globe.svg
+/web/public/next.svg
+/web/public/vercel.svg
+/web/public/window.svg
+/web/public/foshol-khata.png
+/web/public/telegram.jpg
+/web/public/landing/20841296.webp
+/web/public/landing/29039798.webp
+/web/public/landing/region.webp
