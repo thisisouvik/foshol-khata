@@ -37,6 +37,8 @@ def demo(tmp_path, monkeypatch):
         database_url=url, identity_hash_secret=secret, admin_token="test", demo_mode=True
     )
     monkeypatch.setattr("app.orchestrator.get_settings", lambda: f.settings)
+    # The admin endpoint must check the 24-hour enrolment window on the diary's clock.
+    monkeypatch.setattr("app.admin.inspector.Drills", lambda store: Drills(store, lambda: f.now))
     app = create_app()
     app.dependency_overrides[get_settings] = lambda: f.settings
     f.client = TestClient(app)
