@@ -1,12 +1,48 @@
 """Contract checks for the Geniffy client against a deterministic local transport."""
 
 import json
+from contextlib import nullcontext
+from types import SimpleNamespace
 
 import httpx
 import pytest
 
 from app import memory
 from app.config import Settings
+
+
+def test_revisit_history_roundtrip(monkeypatch):
+    records = {}
+
+    def add(**kwargs):
+        records[kwargs["external_id"]] = SimpleNamespace(labels=kwargs["labels"])
+        return SimpleNamespace(id="one")
+
+    client = SimpleNamespace(
+        memories=SimpleNamespace(add=add),
+        sources=SimpleNamespace(
+            list=lambda **kwargs: SimpleNamespace(sources=list(records.values()), next=None)
+        ),
+    )
+    monkeypatch.setattr(memory, "_client", lambda *args: nullcontext(client))
+    plot = memory.Plot("p", "Village", "North", "Rice", "2026-10-01")
+    updated = memory.Work(
+        "event",
+        "p",
+        "Check bunds",
+        "2026-12-13",
+        True,
+        planned=True,
+        outcome="better",
+        reported_on="2026-12-16",
+        previous_outcome="notyet",
+        previous_reported_on="2026-12-14",
+    )
+    memory.save_work("farmer", plot, updated)
+    memory.save_work("farmer", plot, updated)
+    assert len(records) == 1
+    assert memory.list_work("farmer", "p") == [updated]
+    assert not memory.list_work("farmer", "another")
 
 
 def test_isolation_retry_and_delete(monkeypatch) -> None:

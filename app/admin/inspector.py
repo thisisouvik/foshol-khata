@@ -12,7 +12,7 @@ from app.config import Settings, get_settings
 from app.db.models import FollowUp, Identity, TurnTrace, utc_now
 from app.db.store import OperationalStore, operational_engine
 from app.scheduler.drills import Drills, gosaba
-from app.scheduler.followups import FollowUps, daytime, local
+from app.scheduler.followups import ACTIVE, FollowUps, daytime, has_attempts_left, local
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -180,8 +180,8 @@ def demo_followup_now(farmer_id: str, store: Store):
     with store._sessions.begin() as db:
         eligible = (
             FollowUp.farmer_id == farmer_id,
-            FollowUp.state == "pending",
-            FollowUp.attempts < 2,
+            FollowUp.state.in_(ACTIVE),
+            has_attempts_left(),
             FollowUp.destination.is_not(None),
         )
         job = (

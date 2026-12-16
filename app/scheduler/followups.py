@@ -3,7 +3,7 @@
 from datetime import UTC, date, datetime, time, timedelta, timezone
 
 from cryptography.fernet import InvalidToken
-from sqlalchemy import select, update
+from sqlalchemy import case, select, update
 
 from app import memory
 from app.db.models import ConsentScope, FollowUp, utc_now
@@ -11,6 +11,12 @@ from app.db.store import OperationalStore
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DAY = timedelta(days=1)
+ACTIVE = ("pending", "revisit")
+REVISIT_DAYS = {"same": 7, "notyet": 2}
+
+
+def has_attempts_left():
+    return FollowUp.attempts < case((FollowUp.state == "revisit", 1), else_=2)
 
 
 def morning(day: date, hour: int = 9) -> datetime:
@@ -73,10 +79,10 @@ class FollowUps:
     def due(self) -> list[str]:
         now = self.clock()
         with self.sessions.begin() as db:
-            ready = (FollowUp.state == "pending", FollowUp.due_at <= now)
+            ready = (FollowUp.state.in_(ACTIVE), FollowUp.due_at <= now)
             db.execute(
                 update(FollowUp)
-                .where(*ready, FollowUp.attempts >= 2)
+                .where(*ready, ~has_attempts_left())
                 .values(state="unknown", destination=None)
             )
             if daytime(now) != now:
@@ -91,15 +97,33 @@ class FollowUps:
     def get(self, event_id: str, farmer: str | None = None) -> FollowUp | None:
         with self.sessions() as db:
             job = db.get(FollowUp, event_id)
-            if not job or job.state != "pending" or (farmer and job.farmer_id != farmer):
+            if not job or job.state not in ACTIVE or (farmer and job.farmer_id != farmer):
                 return None
         return job if self.allowed(job.farmer_id) else None
+
+    def revisit(self, job: FollowUp, result: str) -> datetime | None:
+        """Replace the unanswered reminder with a single explicitly requested check."""
+        if job.state != "pending" or result not in REVISIT_DAYS or not self.allowed(job.farmer_id):
+            return None
+        due = morning(local(self.clock()).date() + REVISIT_DAYS[result] * DAY)
+        with self.sessions.begin() as db:
+            changed = db.execute(
+                update(FollowUp)
+                .where(
+                    FollowUp.event_id == job.event_id,
+                    FollowUp.state == "pending",
+                    FollowUp.farmer_id == job.farmer_id,
+                    FollowUp.attempts > 0,
+                )
+                .values(state="revisit", due_at=due, attempts=0)
+            )
+            return due if changed.rowcount == 1 else None
 
     def finish(self, job: FollowUp, state: str) -> None:
         with self.sessions.begin() as db:
             db.execute(
                 update(FollowUp)
-                .where(FollowUp.event_id == job.event_id, FollowUp.state == "pending")
+                .where(FollowUp.event_id == job.event_id, FollowUp.state == job.state)
                 .values(state=state, destination=None)
             )
 
@@ -110,7 +134,14 @@ class FollowUps:
             return None
         records = memory.list_work(job.farmer_id, job.plot_id)
         work = next((w for w in records if w.event_id == job.event_id), None)
-        if not work or work.outcome:
+        if (
+            job.state == "revisit"
+            and work
+            and work.outcome in REVISIT_DAYS
+            and not work.previous_outcome
+        ):
+            return plot, work
+        if not work or work.outcome or job.state == "revisit":
             self.finish(job, "answered" if work else "superseded")
             return None
         return plot, work
@@ -118,7 +149,7 @@ class FollowUps:
     def claim(self, job: FollowUp) -> int | None:
         """Reserve each send before I/O so an ambiguous timeout cannot replay it."""
         now = self.clock()
-        if daytime(now) != now or not self.allowed(job.farmer_id) or job.attempts >= 2:
+        if daytime(now) != now or not self.allowed(job.farmer_id) or job.state not in ACTIVE:
             return None
         try:
             user = self.store.delivery_cipher.decrypt(job.destination.encode()).decode()
@@ -132,7 +163,8 @@ class FollowUps:
                 .where(
                     FollowUp.event_id == job.event_id,
                     FollowUp.attempts == job.attempts,
-                    FollowUp.state == "pending",
+                    has_attempts_left(),
+                    FollowUp.state == job.state,
                     FollowUp.due_at <= now,
                 )
                 .values(attempts=job.attempts + 1, due_at=daytime(now + DAY))

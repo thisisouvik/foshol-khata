@@ -124,6 +124,8 @@ def line(work: Work, t) -> str:
     if work.planned and work.done:
         state = t("পরিকল্পিত কাজ হয়েছে", "Planned task completed")
     result = f"{work.day} · {state} · {work.note}"
+    if work.previous_outcome:
+        result += f"\n{work.previous_reported_on} · {outcome_label(work.previous_outcome, t)}"
     if work.outcome:
         result += f"\n{work.reported_on} · {outcome_label(work.outcome, t)}"
     return result

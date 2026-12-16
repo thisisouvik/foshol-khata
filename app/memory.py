@@ -70,6 +70,8 @@ class Work:
     outcome: str = ""
     reported_on: str = ""
     planned: bool = False
+    previous_outcome: str = ""
+    previous_reported_on: str = ""
 
 
 def save_work(farmer_id: str, plot: Plot, work: Work) -> str:
@@ -79,9 +81,11 @@ def save_work(farmer_id: str, plot: Plot, work: Work) -> str:
     if work.planned:
         status = "planned"
     report = ""
+    if work.previous_outcome:
+        report = f" · reported {work.previous_reported_on} · {work.previous_outcome}"
     if work.outcome:
         completion = "completed" if work.done else "not completed"
-        report = f" · reported {work.reported_on} · {completion} · {work.outcome}"
+        report += f" · reported {work.reported_on} · {completion} · {work.outcome}"
     return remember(
         farmer_id,
         f"{status} · {work.note}{report}",
@@ -97,6 +101,14 @@ def save_work(farmer_id: str, plot: Plot, work: Work) -> str:
             "status": status,
             "plan_id": work.plan_id or "none",
             **({"outcome": work.outcome, "reported_on": work.reported_on} if work.outcome else {}),
+            **(
+                {
+                    "previous_outcome": work.previous_outcome,
+                    "previous_reported_on": work.previous_reported_on,
+                }
+                if work.previous_outcome
+                else {}
+            ),
         },
     )
 
@@ -116,6 +128,8 @@ def list_work(farmer_id: str, plot_id: str) -> list[Work]:
                     raise MemoryProviderError("work outcome")
                 if row["status"] not in ("completed", "planned"):
                     raise MemoryProviderError("work status")
+                if row.get("previous_outcome", "") not in ("", "same", "notyet"):
+                    raise MemoryProviderError("previous work outcome")
                 trace.source("work:" + row["event_id"])
                 records[row["event_id"]] = Work(
                     row["event_id"],
@@ -128,6 +142,8 @@ def list_work(farmer_id: str, plot_id: str) -> list[Work]:
                     row.get("outcome", ""),
                     row.get("reported_on", ""),
                     row["status"] == "planned" and bool(row.get("outcome")),
+                    row.get("previous_outcome", ""),
+                    row.get("previous_reported_on", ""),
                 )
             if page.next is None:
                 break
