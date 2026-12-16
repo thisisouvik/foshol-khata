@@ -1,6 +1,6 @@
 # Demo, Submission and Judging Plan
 
-[Slides](../output/pdf/foshol-khata.pdf) · [Three-minute replay](../output/diary-replay.mp4) · [Transcript](../eval_runs/rehearsal.json) · [Test results](../eval_runs/2026-12-14.md)
+[Editable slides](../output/Foshol-Khata-Buildathon-2026.pptx) · [Three-minute replay](../output/diary-replay.mp4) · [Transcript](../eval_runs/rehearsal.json) · [Test results](../eval_runs/2026-12-14.md)
 
 The silent replay shows actual responses from a disposable Geniffy diary. The Bengali panels are typeset excerpts. Telegram delivery and elapsed time are simulated. Record the live phone journey separately.
 
@@ -16,7 +16,22 @@ The silent replay shows actual responses from a disposable Geniffy diary. The Be
 
 ---
 
-## 2. Three-Minute Video Storyboard
+## 2. Three-minute walkthrough
+
+### Phase 16 live recording
+
+| Time | Action | What to show |
+| --- | --- | --- |
+| 0:00–0:20 | [Try the sample diary](https://foshol-khata.vercel.app/?lang=en#diary-example) | Switch from **No change** to **Worse**. Explain that this preview uses fictional data and saves nothing. |
+| 0:20–1:00 | Save | Open Telegram on a disposable account. Choose a language, consent and confirm a rice plot named North with a planting date. |
+| 1:00–1:35 | Return and retrieve | Save a bund inspection with `/work`. Reopen the chat and show the same plot in `/diary` and the plan in `/history`. |
+| 1:35–2:10 | Continue | Confirm completion. Open `/today` and explain which record matters. If offered, ask for a one-time AI review of the available actions. |
+| 2:10–2:35 | Check prices | Open `/market`. Read the market, reporting date and unit. If there is no recent price, show that state and skip setting a target. |
+| 2:35–3:00 | Give control back | Correct the crop and verify it in the diary. Demonstrate both deletion prompts only on the test account. |
+
+Keep personal chats and tokens off screen. Capture the coding-agent MCP connection separately for the [Buildathon checklist](https://www.buildathon.studio1hq.com/rulebook). Do not wait for scheduled notifications during the recording.
+
+### Existing silent rehearsal
 
 | Time | Scene | What it shows |
 | --- | --- | --- |

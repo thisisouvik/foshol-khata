@@ -90,6 +90,7 @@ function TestimonialCard({
 
 export default function Home() {
   const [english, setEnglish] = useState(false);
+  const [outcome, setOutcome] = useState<"better" | "same" | "worse" | null>(null);
   const t = (bn: string, en: string) => (english ? en : bn);
   const brand = t("ফসল খাতা", "Foshol Khata");
   const how = t("কীভাবে কাজ করে", "How it works");
@@ -295,8 +296,8 @@ export default function Home() {
             <h2>{t("খাতার নমুনা", "Inside a sample diary")}</h2>
             <p>
               {t(
-                "জমির কাজ আর তারিখ কীভাবে খাতায় থাকে, উদাহরণে দেখুন।",
-                "See the season unfold one entry at a time, from planting to the first signs of growth.",
+                "এই কাল্পনিক জমির অবস্থা বেছে দেখুন, খাতা কী পরামর্শ দেয়। এখানে আপনার উত্তর সংরক্ষণ করা হয় না।",
+                "Try a follow-up on this fictional plot. Choose an outcome to see what the bot suggests next. Your choice stays on this page.",
               )}
             </p>
             <VoiceSample english={english} />
@@ -332,12 +333,40 @@ export default function Home() {
                 <time dateTime="2026-08-19">{t("১৯ আগস্ট", "19 Aug")}</time>
                 <p>
                   {t(
-                    "জমি ঘুরে দেখেছি, চারা ভালো আছে।",
-                    "Walked the plot. The seedlings are doing well.",
+                    "জমির আল পরীক্ষা করেছি।",
+                    "Checked the bunds around the field.",
                   )}
                 </p>
               </li>
             </ul>
+            <div className={styles.followUp}>
+              <strong id="follow-up-question">
+                {t("২০ আগস্ট · জমির অবস্থা এখন কেমন?", "20 Aug · How is the field now?")}
+              </strong>
+              <div role="group" aria-labelledby="follow-up-question">
+                {(["better", "same", "worse"] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={outcome === value}
+                    onClick={() => setOutcome(outcome === value ? null : value)}
+                  >
+                    {{
+                      better: t("ভালো", "Better"),
+                      same: t("একই আছে", "No change"),
+                      worse: t("খারাপ", "Worse"),
+                    }[value]}
+                  </button>
+                ))}
+              </div>
+              <p role="status">
+                {outcome ? {
+                  better: t("নিশ্চিত করলে উন্নতির কথা খাতায় থাকবে। এই কাজের জন্য আর মনে করানো হবে না।", "Confirm to add the improvement to your history and close this check-in."),
+                  same: t("চাইলে উত্তরটি রেখে ২৭ আগস্ট আবার খোঁজ নেওয়ার অনুরোধ করতে পারেন।", "Save this update and ask for one more check-in on 27 Aug, seven days from now."),
+                  worse: t("স্থানীয় কৃষি দপ্তর বা কৃষি বিজ্ঞান কেন্দ্রের সঙ্গে যোগাযোগ করুন। জমির খাতা সঙ্গে রাখুন।", "Contact your local agriculture office or Krishi Vigyan Kendra. Bring the plot history with you."),
+                }[outcome] : t("একটি উত্তর বেছে নিন।", "Choose an outcome to preview the next step.")}
+              </p>
+            </div>
           </article>
         </section>
 

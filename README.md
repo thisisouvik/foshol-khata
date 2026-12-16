@@ -53,8 +53,8 @@
 | Live web app | [Open Foshol Khata](https://foshol-khata.vercel.app/) |
 | Buildathon 2026 presentation | [Download the editable PowerPoint](output/Foshol-Khata-Buildathon-2026.pptx) · Slide 5 is reserved for the live demo recording. |
 | Telegram diary bot | [`@FosholKhatabot`](https://t.me/FosholKhatabot) |
-| Slides (PDF) | [Five-slide demo deck](output/pdf/foshol-khata.pdf) |
-| Problem statement | PS-04 · Personalized Farmer Advisory &amp; Crop Memory ([all statements](https://www.buildathon.studio1hq.com/problem-statements)) |
+| Interactive demo | [Try a follow-up in English](https://foshol-khata.vercel.app/?lang=en#diary-example) · [বাংলা](https://foshol-khata.vercel.app/#diary-example) · Fictional data, no sign-in or writes |
+| Problem statement | PS-04 · Climate-Resilient Farm Advisory ([all statements](https://www.buildathon.studio1hq.com/problem-statements)) |
 | Product &amp; engineering docs | [`docs/README.md`](docs/README.md) · [`design.md`](design.md) · [`docs/implementation-phases.md`](docs/implementation-phases.md) |
 
 ---
@@ -82,12 +82,68 @@ Foshol Khata combines a bilingual web landing experience with a memory-backed Te
   - Answers water-check questions (`/ask`) using the plot's sowing date, latest completed work, earliest open plan, and cited public sources (IRRI eastern India rice guide, West Bengal IWD potato guide, and India ERSS emergency referral), while escalating unsupported dosage or missing-data requests to the local agriculture office / KVK.
 - **Geniffy Memory Boundary &amp; Operational Store ([`app/memory.py`](app/memory.py), [`app/db/store.py`](app/db/store.py)):**
   - Isolates all Geniffy SDK and REST calls inside [`app/memory.py`](app/memory.py), using deterministic `foshol-<sha256>` external IDs for idempotent confirmation retries.
-  - Stores only pseudonymous farmer UUIDs, HMAC-SHA256 channel hashes, scoped consents, language preference, and pending deletion markers in SQLite via SQLAlchemy 2 and Alembic.
+  - Uses SQLite locally and PostgreSQL in production for pseudonymous identities, consent, preferences, pending deletions, subscriptions, encrypted delivery destinations and public market quotes.
 - **Bilingual Next.js Landing Page &amp; Backend API ([`web/`](web/), [`app/main.py`](app/main.py)):**
   - Editorial Bengali/English landing page featuring custom `Noto Sans Bengali`, `Noto Serif Bengali`, and `Instrument Serif` typography, an animated mustard-field hero with reduced-motion fallback, an interactive sample diary, a West Bengal district stories map, and deep links to `@FosholKhatabot`.
   - FastAPI backend exposing `/healthz` and `DEMO_MODE` + `ADMIN_TOKEN` protected `/admin/...` routes ([`app/admin/inspector.py`](app/admin/inspector.py)).
 
 ---
+
+## Try a sample diary
+
+1. Open [@FosholKhatabot](https://t.me/FosholKhatabot), send `/start`, choose a language and review the storage consent.
+2. Use `/plot` to add a fictional rice plot named **North** in **Gosaba**. Enter a planting date and check the summary before saving.
+3. Turn on `/reminders` if you want a follow-up. Send `/work Check field bunds`, choose **Planned** and confirm the date.
+4. Return to `/history` to report completion. Ask **আজ কী দেখব?** or **What should I check today?** to see the selected plot’s history and a source for the suggested observation.
+
+| Task | Telegram commands |
+| --- | --- |
+| Get help or switch languages | `/help`, `/language` |
+| Create, review or correct a plot | `/plot`, `/diary` |
+| Record work, check plans or ask a question | `/work`, `/history`, `/ask` |
+| Manage voice and follow-ups | `/voice`, `/text`, `/reminders` |
+| Preview tomorrow’s rain or manage alerts | `/weather`, `/weather off` |
+| Subscribe to official district notices or stop them | `/alerts`, `/alerts off` |
+| Compare mandi prices and set a price target | `/market`, `/market off` |
+| See one suggested next step for a plot | `/today` |
+| Practise a simulated cyclone check-in | `/drill` |
+| Cancel the current step or request diary deletion | `/cancel`, `/forget` |
+
+**Scope.** The field guide covers water observations for rice and potatoes. Unsupported questions lead to a referral. The bot does not diagnose crop diseases or prescribe chemical doses. The Gosaba exercise uses fictional events and provides no live weather alerts. The captioned replay uses synthetic records, simulated delivery and compressed time.
+
+## Today’s next step
+
+Send `/today` and choose a rice or potato plot with a planting date. The bot checks the current season’s completed work, open plans through tomorrow and any forecast available from a saved weather pin. For example, a farmer with work planned tomorrow and rain in the forecast gets a prompt to review that plan this evening. Another farmer may see a sourced water observation. A worsening report takes priority and prompts a referral.
+
+The first suggestion uses local rules. When several actions apply, **Review once with AI** lets Groq choose among them. Each request sends only a standard crop category, relative timings, task states, available precipitation figures and permitted action IDs. Plot names, locations, identifiers and diary notes stay out of the AI request. The bot displays its own bilingual wording, rejects unexpected responses and falls back to local rules on failure. It never saves a recommendation as completed work. Scheduled rain alerts link to `/today` and do not call Groq.
+
+## West Bengal mandi prices
+
+Open `/market` in a private Telegram chat. Select paddy, rice or potato, then choose a market and variety. The bot shows the reporting date, minimum, maximum and modal wholesale price in rupees per quintal. The change compares the previous available report for the same district, market, commodity, variety and grade. Only today’s and yesterday’s quotes appear as current in India. Actual sale prices can differ.
+
+Enter a target in whole rupees using Bengali or English digits. Confirm **Enable price alerts** to replace your previous target. The bot stores one target, the selected market series and an encrypted chat ID. Between 8 am and 8 pm IST it sends at most one alert per report date when the modal price meets or exceeds your target. It reserves delivery before sending, so a timeout can result in a missed alert. Use `/market off` to remove the subscription.
+
+Run `uv run alembic upgrade head` before restarting the Telegram worker. With `DATA_GOV_IN_API_KEY` configured, it requests [daily mandi reports from data.gov.in](https://data.gov.in/apis/9ef84268-d588-465a-a308-a864a43d0070) every 30 minutes. If the key is missing, the service fails or the response lacks recent supported quotes, the worker can read public [Roz Bhav district tables](https://rozbhav.in/mandi/west-bengal/). Roz Bhav republishes AGMARKNET reports. Its requests contain no API key or farmer details. Successful backup downloads are spaced six hours apart per worker. Each backup quote links to its district page.
+
+Data availability depends on publication dates and the backup site's table format. The importer skips district averages and unrecognized tables. Existing government quotes take precedence for the same lot and date. Spelling or classification differences can create separate listings across sources. Comparison history builds as reports arrive. A failed refresh preserves previously loaded prices with their original dates.
+
+To load a trusted UTF-8 CSV export manually, run `uv run python -m app.scheduler.markets path/to/prices.csv` against the same database. Required columns are `state,district,market,commodity,variety,grade,arrival_date,min_price,max_price,modal_price`. Use day/month/year dates and rupees per quintal. The importer skips unsupported crops, malformed prices and reports outside the past 30 days.
+
+## Official West Bengal district notices
+
+After `uv run alembic upgrade head`, restart the Telegram worker. Open `/alerts`, choose one district and confirm. A new selection replaces the previous district. The bot stores the district code, encrypted Telegram destination and a short delivery history. No location pin or weather subscription is needed. Use `/alerts off` or delete the diary to remove the subscription.
+
+The worker checks the [NDMA Sachet West Bengal feed](https://sachet.ndma.gov.in/cap_public_website/rss/rss_west.xml) approximately every five minutes while subscribed. It uses [conditional requests](https://sachet.ndma.gov.in/docs/Integration_Guide_For_Agencies.pdf) for CAP bulletins and matches [West Bengal LGD district codes](https://shgsewb.gov.in/ssp_portal_doc/WBSSP%3DCode%20List%3DDistrict-Code-List.pdf). Public, active notices including cyclone warnings can arrive at any hour. The worker prefers the official Bengali or English text in the selected language and falls back to the other when available. It includes the source, issue time and expiry in IST. The separate `/drill` exercise remains simulated.
+
+**Use [Sachet](https://sachet.ndma.gov.in/) and local authorities directly for emergency information.** This supplementary relay can miss warnings. It reads up to 30 listed bulletins, skips missing district codes or expiry times and suppresses superseded or cancelled notices found in the same feed. It cannot retract messages already delivered. A failed feed check waits for the next cycle. The bot reserves each send before contacting Telegram to prevent repeats after ambiguous timeouts.
+
+## Plot rain alerts
+
+Run `uv run alembic upgrade head` before restarting the local Telegram worker. The worker needs outbound access to [Open-Meteo](https://open-meteo.com/en/docs). The prototype uses its keyless API for non-commercial use. Check the [provider terms](https://open-meteo.com/en/terms) before commercial deployment.
+
+1. In a private chat, send `/weather`, choose a plot and attach a **static** location pin near the plot in West Bengal. Use a public landmark for testing. Telegram receives the pin. The bot rounds it to 0.1° before querying Open-Meteo and sends no farmer details to the provider.
+2. Choose **Forecast only** to leave settings unchanged, or **Enable rain alerts** to store the rounded coordinates, village and chat ID encrypted. Each plot has its own subscription. Use `/weather` to check the saved location, replace it or stop alerts. Use `/weather off` to remove all subscriptions.
+3. From 4 pm to 8 pm IST the worker checks tomorrow’s area forecast once per plot, retrying failed lookups after 15 minutes. A peak hourly precipitation probability of at least 60% or forecast total of at least 10 mm triggers a text alert with relevant work from the diary. These are planning thresholds. A quiet day, a service outage or an offline worker can all mean no message. Follow official warnings separately.
 
 ## Uniqueness and who benefits
 
@@ -111,6 +167,8 @@ Foshol Khata combines a bilingual web landing experience with a memory-backed Te
 
 ## How Geniffy is used
 
+During Phase 16, Codex connected to Geniffy over MCP and requested a project briefing for `foshol-khata`. The Telegram worker uses a separate server-side integration in [app/memory.py](app/memory.py).
+
 | Step | What happens | Code |
 | --- | --- | --- |
 | **Save** | After read-back confirmation, `save_plot()` and `save_work()` call `remember()` → `client.memories.add(messages=..., said_at=..., external_id=..., labels=...)` with deterministic `foshol-<sha256>` external IDs so retries never create duplicate entries. | [`app/memory.py`](app/memory.py) |
@@ -119,7 +177,7 @@ Foshol Khata combines a bilingual web landing experience with a memory-backed Te
 | **Continue** | `DiaryOrchestrator` and `guide.answer()` inject retrieved plot dates, completed work, and open plans into `/ask` replies, let `/history` close open plans without rewriting history, update plots on `/diary` edits, and call `forget()` (`client.forget_space()`) on `/forget`. | [`app/orchestrator.py`](app/orchestrator.py), [`app/advice/guide.py`](app/advice/guide.py) |
 
 - **Spaces:** One isolated Geniffy space per farmer (`user_<farmer_uuid>`), never raw phone numbers or Telegram IDs.
-- **Data:** Test/synthetic or explicitly consented data only; bot responses are never stored in memory; `/forget` records a pending deletion in SQLite and erases both the Geniffy space and local operational rows (retrying cleanly if interrupted).
+- **Data:** Test/synthetic or explicitly consented data only; bot responses are never stored in memory; `/forget` records a pending deletion in the operational database and erases both the Geniffy space and local operational rows (retrying cleanly if interrupted).
 
 ---
 
@@ -152,7 +210,7 @@ flowchart LR
 
   TG --> TGAdapter --> Orch
   Orch --> Guide
-  Orch --> Store --> SQLite[("SQLite + Alembic (identities, consent, deletions)")]
+  Orch --> Store --> SQLite[("SQLite / PostgreSQL (consent, delivery, subscriptions)")]
   Orch --> Mem --> Geniffy[("Geniffy Cloud (user_<uuid> spaces)")]
   Web -.->|"/healthz"| API
 ```
@@ -176,7 +234,7 @@ flowchart TD
   Menu --> Ask["/ask: Plot-aware water check & cited guide"]
   Menu --> Work["/work: Log Planned or Completed work"]
   Menu --> History["/history: Check logs & mark open plan Done"]
-  Menu --> Forget["/forget: 2-step erase of Geniffy + SQLite"]
+  Menu --> Forget["/forget: 2-step erase of Geniffy + operational data"]
 ```
 
 ---
@@ -241,7 +299,7 @@ flowchart TD
 | **Typography** | Local `Noto Sans Bengali`, `Noto Serif Bengali`, `Instrument Serif` | Crisp Bengali and English rendering with zero external font-CDN latency on low-bandwidth connections. |
 | **Backend API &amp; Bot** | Python 3.11+ · FastAPI · Uvicorn · `aiogram` 3 | Single-language backend unifying the HTTP API, Telegram long-polling adapter, and Geniffy Python SDK. |
 | **Memory layer** | Geniffy (`geniffy` SDK 0.3 + `/v1/briefing` REST) | Isolated per-farmer spaces (`user_<uuid>`), structured plot/work sources, semantic search, context synthesis, correction, and `forget_space`. |
-| **Operational DB** | SQLite + SQLAlchemy 2 + Alembic | Zero-setup transactional persistence for hashed Telegram identities, scoped consents, language choice, and restart-safe deletion state. |
+| **Operational DB** | SQLite or PostgreSQL + SQLAlchemy 2 + Alembic | Zero-setup transactional persistence for hashed Telegram identities, scoped consents, language choice, and restart-safe deletion state. |
 | **Validation &amp; Config** | Pydantic v2 + `pydantic-settings` (`SecretStr`) | Strict environment loading (`.env`, `.env.local`) that prevents accidental secret leakage in logs or tracebacks. |
 | **Quality &amp; Tooling** | `uv` · `pytest` · `ruff` · ESLint | Reproducible dependency locking, fast unit/integration tests, and automated linting across Python and TypeScript. |
 
@@ -343,6 +401,8 @@ Put the verified bot username (without `@`) in `web/.env.local` as `NEXT_PUBLIC_
 | `TELEGRAM_BOT_TOKEN` | Phase 3+ Telegram bot polling | Create a bot via [@BotFather](https://t.me/BotFather) (`/newbot`) ([tutorial](https://core.telegram.org/bots/tutorial#obtain-your-bot-token)). |
 | `GEMINI_API_KEY` | Optional future LLM routing | [Google AI Studio](https://aistudio.google.com/apikey). |
 | `GROQ_API_KEY` | Required for Bengali voice recognition | [Groq Console](https://console.groq.com/keys). |
+| `GROQ_ADVICE_MODEL` | Optional model override | Defaults to `openai/gpt-oss-20b`. Requires strict JSON schema support and low reasoning effort. |
+| `DATA_GOV_IN_API_KEY` | Automatic mandi price refresh | [India Open Government Data](https://www.data.gov.in/). Keep this server-side. |
 | `OPENROUTER_API_KEY` | Optional future model fallback | [OpenRouter API Keys](https://openrouter.ai/settings/keys). |
 | `ADMIN_TOKEN` &amp; `DEMO_MODE` | Phase 8 protected demo &amp; inspector endpoints | Generate a random hex secret; admin routes stay disabled unless `DEMO_MODE=true`. |
 
@@ -444,7 +504,8 @@ spaces. Run `uv run pytest -q tests/test_drills.py` for a synthetic rehearsal.
 1. In a private Telegram chat, use `/reminders` and choose **Turn on** or **চালু করুন**. This consent is independent of diary storage and Bengali voice.
 2. Use `/work`, choose a plot, enter a task and confirm its date and status. Check the next contact date shown after saving. Earlier entries are unaffected.
 3. At the check-in, choose **Report back**. For a plan, first confirm whether you did it. If completed, choose **Better**, **No change** or **Worse** and confirm the report. **Not yet** leaves the plan open. Use `/history` and `/ask` to check recall.
-4. Use `/reminders` to turn off future contacts and remove queued jobs. Confirming `/forget` cancels them even if remote diary deletion needs a retry.
+4. Choose **Save and ask again** for one extra check-in after **Not yet** (two days) or **No change** (seven days). Both answers appear in `/history`. A worsening report or two unchanged reports prompt a referral to the local agriculture office or KVK.
+5. Use `/reminders` to turn off future contacts and remove queued jobs. Confirming `/forget` cancels them even if remote diary deletion needs a retry.
 
 Check-ins start at 9 am IST the day after the work or the day after logging it, whichever is later. The worker stays quiet between 8 pm and 8 am. An unanswered check-in gets one reminder at least 24 hours later. After another 24 hours it expires as unknown. Keep the worker running for delivery.
 
@@ -514,8 +575,9 @@ The synthetic village clip uses Gemini Kore. No farmer recordings are included.
 - [x] Core codebase implements Save, Return, Retrieve, and Continue with Geniffy ([`app/memory.py`](app/memory.py), [`app/orchestrator.py`](app/orchestrator.py))
 - [x] Isolated per-farmer spaces (`user_<uuid>`) and two-step `/forget` erasure supported
 - [x] `.env.example` and `web/.env.example` included; no secrets or `.env.local` files committed
-- [ ] 3-minute demo video recorded and linked above
-- [ ] Live deployed app link and `docs/slides.pdf` added
+- [ ] Record and link the live three-minute phone demo separately from the silent rehearsal
+- [x] Live app and editable deck linked above
+- [ ] Attach a redacted screenshot or clip of the coding agent using Geniffy MCP
 - [ ] Buildathon developer feedback form submitted
 
 ---

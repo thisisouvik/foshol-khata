@@ -408,6 +408,39 @@
   padding-block-end: 0;
 }
 
+.followUp {
+  margin-block-start: 1rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--rule);
+}
+
+.followUp div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 0.875rem;
+}
+
+.followUp button {
+  min-height: 44px;
+  padding: 0.375rem 0.875rem;
+  border: 1px solid var(--leaf);
+  border-radius: 2rem;
+  color: var(--forest);
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.followUp button[aria-pressed="true"] {
+  color: var(--paper);
+  background: var(--forest);
+}
+
+.followUp button:focus-visible {
+  outline: 2px solid var(--forest);
+  outline-offset: 3px;
+}
+
 .entries time {
   color: var(--leaf);
   font-size: 0.9375rem;
