@@ -43,10 +43,35 @@ Foshol Khata keeps the plan, completion date and reported outcome together. Farm
 | Create, review or correct a plot | `/plot`, `/diary` |
 | Record work, check plans or ask a question | `/work`, `/history`, `/ask` |
 | Manage voice and follow-ups | `/voice`, `/text`, `/reminders` |
+| Preview tomorrow’s rain or manage alerts | `/weather`, `/weather off` |
+| Subscribe to official district notices or stop them | `/alerts`, `/alerts off` |
+| See one suggested next step for a plot | `/today` |
 | Practise a simulated cyclone check-in | `/drill` |
 | Cancel the current step or request diary deletion | `/cancel`, `/forget` |
 
 **Scope.** The field guide covers water observations for rice and potatoes. Unsupported questions lead to a referral. The bot does not diagnose crop diseases or prescribe chemical doses. The Gosaba exercise uses fictional events and provides no live weather alerts. The captioned replay uses synthetic records, simulated delivery and compressed time.
+
+## Today’s next step
+
+Send `/today` and choose a rice or potato plot with a planting date. The bot checks the current season’s completed work, open plans through tomorrow and any forecast available from a saved weather pin. For example, a farmer with work planned tomorrow and rain in the forecast gets a prompt to review that plan this evening. Another farmer may see a sourced water observation. A worsening report takes priority and prompts a referral.
+
+The first suggestion uses local rules. When several actions apply, **Review once with AI** lets Groq choose among them. Each request sends only a standard crop category, relative timings, task states, available precipitation figures and permitted action IDs. Plot names, locations, identifiers and diary notes stay out of the AI request. The bot displays its own bilingual wording, rejects unexpected responses and falls back to local rules on failure. It never saves a recommendation as completed work. Scheduled rain alerts link to `/today` and do not call Groq.
+
+## Official West Bengal district notices
+
+After `uv run alembic upgrade head`, restart the Telegram worker. Open `/alerts`, choose one district and confirm. A new selection replaces the previous district. The bot stores the district code, encrypted Telegram destination and a short delivery history. No location pin or weather subscription is needed. Use `/alerts off` or delete the diary to remove the subscription.
+
+The worker checks the [NDMA Sachet West Bengal feed](https://sachet.ndma.gov.in/cap_public_website/rss/rss_west.xml) approximately every five minutes while subscribed. It uses [conditional requests](https://sachet.ndma.gov.in/docs/Integration_Guide_For_Agencies.pdf) for CAP bulletins and matches [West Bengal LGD district codes](https://shgsewb.gov.in/ssp_portal_doc/WBSSP%3DCode%20List%3DDistrict-Code-List.pdf). Public, active notices including cyclone warnings can arrive at any hour. The worker prefers the official Bengali or English text in the selected language and falls back to the other when available. It includes the source, issue time and expiry in IST. The separate `/drill` exercise remains simulated.
+
+**Use [Sachet](https://sachet.ndma.gov.in/) and local authorities directly for emergency information.** This supplementary relay can miss warnings. It reads up to 30 listed bulletins, skips missing district codes or expiry times and suppresses superseded or cancelled notices found in the same feed. It cannot retract messages already delivered. A failed feed check waits for the next cycle. The bot reserves each send before contacting Telegram to prevent repeats after ambiguous timeouts.
+
+## Plot rain alerts
+
+Run `uv run alembic upgrade head` before restarting the local Telegram worker. The worker needs outbound access to [Open-Meteo](https://open-meteo.com/en/docs). The prototype uses its keyless API for non-commercial use. Check the [provider terms](https://open-meteo.com/en/terms) before commercial deployment.
+
+1. In a private chat, send `/weather`, choose a plot and attach a **static** location pin near the plot in West Bengal. Use a public landmark for testing. Telegram receives the pin. The bot rounds it to 0.1° before querying Open-Meteo and sends no farmer details to the provider.
+2. Choose **Forecast only** to leave settings unchanged, or **Enable rain alerts** to store the rounded coordinates, village and chat ID encrypted. Each plot has its own subscription. Use `/weather` to check the saved location, replace it or stop alerts. Use `/weather off` to remove all subscriptions.
+3. From 4 pm to 8 pm IST the worker checks tomorrow’s area forecast once per plot, retrying failed lookups after 15 minutes. A peak hourly precipitation probability of at least 60% or forecast total of at least 10 mm triggers a text alert with relevant work from the diary. These are planning thresholds. A quiet day, a service outage or an offline worker can all mean no message. Follow official warnings separately.
 
 ## How it works
 
@@ -60,7 +85,10 @@ flowchart TD
   Bot -->|Consent and schedules| DB[(SQLite locally or PostgreSQL when hosted)]
   Bot --> Guide[Curated field guide]
   Bot -->|Text or Piper audio| Chat
-  DB --> Scheduler[Reminder and drill worker]
+  DB --> Scheduler[Reminder, rain and drill worker]
+  Scheduler -->|Rounded coordinates| Forecast[Open-Meteo]
+  Forecast --> Scheduler
+  Memory -->|Plot and work history| Scheduler
   Scheduler --> Chat
   Inspector[Protected Next.js inspector] --> API[FastAPI]
   API --> DB
@@ -149,7 +177,8 @@ Put the verified bot username (without `@`) in `web/.env.local` as `NEXT_PUBLIC_
 | `GENIFFY_API_KEY` | Memory storage | Create an API key in the [Geniffy app](https://geniffy.com/app) ([docs](https://docs.geniffy.com/keys-and-spaces)). |
 | `IDENTITY_HASH_SECRET` | HMAC hashing of Telegram IDs | Generate locally: `uv run python -c "import secrets; print(secrets.token_hex(32))"`. |
 | `TELEGRAM_BOT_TOKEN` | Telegram bot polling | Create a bot via [@BotFather](https://t.me/BotFather) (`/newbot`) ([tutorial](https://core.telegram.org/bots/tutorial#obtain-your-bot-token)). |
-| `GROQ_API_KEY` | Required for Bengali voice recognition | [Groq Console](https://console.groq.com/keys). |
+| `GROQ_API_KEY` | Bengali speech recognition and optional AI review | [Groq Console](https://console.groq.com/keys). |
+| `GROQ_ADVICE_MODEL` | Optional model override | Defaults to `openai/gpt-oss-20b`. Requires strict JSON schema support and low reasoning effort. |
 | `ADMIN_TOKEN` &amp; `DEMO_MODE` | Protected demo &amp; inspector endpoints | Generate a random hex secret; admin routes stay disabled unless `DEMO_MODE=true`. |
 
 Use [the example environment](.env.example) for local defaults. Only the public Telegram username belongs in the website’s public configuration. Keep private keys out of Git. Preserve the identity secret between restarts so existing users can retrieve their diaries.
@@ -194,7 +223,8 @@ The synthetic village clip uses Gemini Kore. No farmer recordings are included.
 1. In a private Telegram chat, use `/reminders` and choose **Turn on** or **চালু করুন**. This consent is independent of diary storage and Bengali voice.
 2. Use `/work`, choose a plot, enter a task and confirm its date and status. Check the next contact date shown after saving. Earlier entries are unaffected.
 3. At the check-in, choose **Report back**. For a plan, first confirm whether you did it. If completed, choose **Better**, **No change** or **Worse** and confirm the report. **Not yet** leaves the plan open. Use `/history` and `/ask` to check recall.
-4. Use `/reminders` to turn off future contacts and remove queued jobs. Confirming `/forget` cancels them even if remote diary deletion needs a retry.
+4. **Confirm** saves the answer and stops that check-in. Alternatively, choose **Save and ask again** after **Not yet** (two days) or **No change** (seven days). The button shows the date and 9 am IST delivery time. This extra check is sent once. Both dated answers appear in `/history`. Use `/today` to see a next step based on the reported outcome. Reporting no change twice prompts a referral to the local agriculture office or KVK.
+5. Use `/reminders` to turn off future contacts and remove queued jobs. Confirming `/forget` cancels them even if remote diary deletion needs a retry.
 
 Check-ins start at 9 am IST the day after the work or the day after logging it, whichever is later. The worker stays quiet between 8 pm and 8 am. An unanswered check-in gets one reminder at least 24 hours later. After another 24 hours it expires as unknown. Keep the worker running for delivery.
 
