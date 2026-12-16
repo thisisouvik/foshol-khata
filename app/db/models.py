@@ -46,6 +46,28 @@ class Farmer(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
 
 
+class WarningWatch(Base):
+    __tablename__ = "warning_watches"
+    farmer_id: Mapped[str] = mapped_column(
+        ForeignKey("farmers.farmer_id", ondelete="CASCADE"), primary_key=True
+    )
+    district: Mapped[str] = mapped_column(String(3))
+    destination: Mapped[str] = mapped_column(String(256))
+    delivered: Mapped[str] = mapped_column(String, default="[]")
+
+
+class WeatherWatch(Base):
+    """A row represents explicit opt-in for a single plot."""
+
+    __tablename__ = "weather_watches"
+    farmer_id: Mapped[str] = mapped_column(
+        ForeignKey("farmers.farmer_id", ondelete="CASCADE"), primary_key=True
+    )
+    plot_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    encrypted: Mapped[str] = mapped_column(String)
+    due_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
 class TurnTrace(Base):
     __tablename__ = "turn_traces"
     id: Mapped[int] = mapped_column(primary_key=True)

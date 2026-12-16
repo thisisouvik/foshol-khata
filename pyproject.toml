@@ -38,4 +38,4 @@ target-version = "py311"
 extend-exclude = ["web"]
 
 [tool.ruff.lint]
-extend-select = ["S603"]
+extend-select = ["S603", "S314"]
