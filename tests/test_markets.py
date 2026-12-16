@@ -15,9 +15,10 @@ from app.orchestrator import DiaryOrchestrator
 from app.scheduler import markets, rozbhav
 
 
-def test_market_welcome_and_telegram_profile(farm):
+def test_market_welcome_and_telegram_profile(farm, monkeypatch):
     from app.channels.telegram_profile import PROFILES
 
+    monkeypatch.setattr("app.memory.list_plots", lambda _farmer: [])
     assert set(PROFILES) == {"", "bn", "en"}
     for short, description in PROFILES.values():
         assert len(short.encode("utf-16-le")) <= 120 * 2
