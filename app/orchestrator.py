@@ -7,15 +7,19 @@ from secrets import token_urlsafe
 from time import monotonic
 from uuid import uuid4
 
+from httpx import HTTPError
+
 from app import memory
 from app.admin import trace
 from app.advice import guide
+from app.advice import today as daily
 from app.config import get_settings
 from app.db.models import ConsentScope, OnboardingState
 from app.db.store import OperationalStore
 from app.memory import DiaryMemoryError, Plot
-from app.scheduler import drills
-from app.scheduler.followups import FollowUps, local
+from app.scheduler import drills, weather
+from app.scheduler.followups import REVISIT_DAYS, FollowUps, local
+from app.scheduler.warnings import DISTRICTS, PORTAL, Warnings
 from app.speech.bengali import normalize
 
 EN_FIELDS = ("Village", "Plot", "Crop", "Sowing or planting date")
@@ -76,6 +80,8 @@ class FieldTurn:
 
 @dataclass
 class Session:
+    weather_plot: Plot | None = None
+    point: weather.Point | None = None
     destination: str = ""
     voice: bool = False
     heard: str | None = None
@@ -109,6 +115,8 @@ class DiaryOrchestrator:
         self.store = store
         self.followups = FollowUps(store)
         self.drills = drills.Drills(store)
+        self.weather = weather.Weather(store)
+        self.warnings = Warnings(store)
         self.channel = channel
         self._sessions: OrderedDict[str, Session] = OrderedDict()
 
@@ -246,9 +254,17 @@ class DiaryOrchestrator:
                     )
                 if callback.startswith("fk:check:"):
                     return self._check(farmer_id, session, callback.removeprefix("fk:check:"))
+                if callback.startswith("fk:revisit:"):
+                    return self._check(
+                        farmer_id, session, callback.removeprefix("fk:revisit:"), "check_revisit"
+                    )
                 selected = session.actions.get(callback)
                 if selected is None:
                     return self._expired()
+                if selected[0].startswith("weather"):
+                    return self._weather(farmer_id, channel_user_id, session, *selected)
+                if selected[0].startswith("alerts"):
+                    return self._alerts(farmer_id, channel_user_id, session, *selected)
                 if selected[0].startswith("sim_"):
                     return self._drill(
                         farmer_id, channel_user_id, session, selected[0][4:], str(selected[1] or "")
@@ -262,6 +278,16 @@ class DiaryOrchestrator:
                         channel_user_id.encode()
                     ).decode()
                 return self._action(farmer_id, session, *selected)
+            if command == "/alerts" and self.warnings.allowed(farmer_id):
+                stop = text.casefold().split()[1:] in (["off"], ["বন্ধ"])
+                return self._alerts(
+                    farmer_id, channel_user_id, session, "alerts_off" if stop else "alerts"
+                )
+            if command == "/weather" and self.weather.allowed(farmer_id):
+                stop = text.casefold().split()[1:] in (["off"], ["বন্ধ"])
+                return self._weather(
+                    farmer_id, channel_user_id, session, "weather_stop" if stop else "weather"
+                )
             if command == "/drill":
                 return self._drill(farmer_id, channel_user_id, session)
             return self._text(farmer_id, session, text.strip())
@@ -283,6 +309,7 @@ class DiaryOrchestrator:
 
     @staticmethod
     def _reply(session: Session, text: str, *actions: SessionAction) -> Reply:
+        session.weather_plot = session.point = None
         session.heard = None
         session.actions = {}
         buttons = []
@@ -293,6 +320,192 @@ class DiaryOrchestrator:
         session.buttons = tuple(buttons)
         return Reply(text, session.buttons)
 
+    def _alerts(self, farmer, user, s, action, value=None):
+        t = s.t
+        if self.channel != "telegram" or not self.warnings.allowed(farmer):
+            return self._expired()
+        s.turn = s.draft = None
+        if action == "alerts_off":
+            self.warnings.stop(farmer)
+            return self._reply(s, t("জেলার সতর্কবার্তা বন্ধ হয়েছে।", "District alerts are off."))
+        if action == "alerts_enable" and value in DISTRICTS:
+            self.warnings.enable(farmer, user, value)
+            return self._reply(
+                s,
+                t(*DISTRICTS[value])
+                + t(" · সতর্কবার্তা চালু।", " · Alerts on.")
+                + " /alerts off\n"
+                + PORTAL,
+            )
+        if action == "alerts_confirm" and value in DISTRICTS:
+            return self._reply(
+                s,
+                t(*DISTRICTS[value])
+                + "\n"
+                + t(
+                    "এই জেলার জন্য NDMA Sachet-এর সরকারি সতর্কবার্তা দিনরাত পাঠাব। জেলা ও এনক্রিপ্ট করা চ্যাট আইডি রাখব। আগের জেলা বদলে যাবে। সব বার্তা নাও পৌঁছাতে পারে। সরকারি নির্দেশ দেখুন।",
+                    "Receive NDMA Sachet notices for this district at any hour? I’ll store the district and encrypted chat ID, replacing your previous district. Delivery can be delayed or incomplete. Check official channels too.",
+                )
+                + "\n"
+                + PORTAL,
+                (t("চালু করুন", "Enable alerts"), "alerts_enable", value),
+                (t("ফিরে যান", "Back"), "alerts", 0),
+            )
+        watch = self.warnings.get(farmer)
+        status = t("বন্ধ", "Off") if not watch else t(*DISTRICTS[watch.district])
+        page = int(value or 0)
+        options = [
+            (t(*DISTRICTS[k]), "alerts_confirm", k)
+            for k in list(DISTRICTS)[page * 6 : page * 6 + 6]
+        ]
+        if page:
+            options.append((t("আগে", "Previous"), "alerts", page - 1))
+        if (page + 1) * 6 < len(DISTRICTS):
+            options.append((t("পরে", "Next"), "alerts", page + 1))
+        if watch:
+            options.append((t("বন্ধ করুন", "Turn off"), "alerts_off", None))
+        return self._reply(
+            s,
+            "NDMA Sachet · "
+            + status
+            + "\n"
+            + t(
+                "পশ্চিমবঙ্গের একটি জেলা বাছুন। সরকারি সতর্কবার্তা দেখুন",
+                "Choose one West Bengal district. Check current official notices at",
+            )
+            + " "
+            + PORTAL
+            + "\n/alerts off",
+            *options,
+        )
+
+    def weather_pin(self, user: str, latitude: float, longitude: float) -> Reply:
+        farmer = self.store.find_farmer(self.channel, user)
+        if not farmer or self.channel != "telegram" or not self.weather.allowed(farmer):
+            return self._expired()
+        s = self._session(farmer)
+        plot = s.weather_plot
+        if not plot or s.point:
+            return Reply(s.t("আগে /weather থেকে জমি বাছুন।", "Choose a plot in /weather first."))
+        try:
+            point = weather.regional_point(latitude, longitude)
+        except ValueError:
+            return Reply(s.t("পশ্চিমবঙ্গের কাছে একটি পিন পাঠান।", "Please send a pin near West Bengal."))
+        try:
+            rain = weather.forecast(point, local(self.weather.clock()).date() + timedelta(days=1))
+            preview = weather.message(
+                plot, memory.list_work(farmer, plot.plot_id), rain, s.language == "en"
+            )
+        except (HTTPError, ValueError, DiaryMemoryError):
+            return Reply(
+                s.t(
+                    "এখন পূর্বাভাস পাওয়া যাচ্ছে না। পরে আবার পিন পাঠান।",
+                    "Forecast unavailable. Send the pin again later.",
+                )
+            )
+        reply = self._reply(
+            s,
+            preview
+            + f"\n📍 {point[0]}, {point[1]}\n\n"
+            + s.t(
+                "আগামীকাল বৃষ্টির সম্ভাবনা কোনো ঘণ্টায় ৬০% বা মোট বৃষ্টি ১০ মিমি হলে বিকেল ৪–৮টার মধ্যে একবার জানাব। আনুমানিক অবস্থান ও চ্যাট আইডি এনক্রিপ্ট করে রাখব। /weather off দিয়ে সব বন্ধ করুন।",
+                "Get one alert from 4–8 pm IST if tomorrow’s peak chance reaches 60% or total reaches 10 mm. I’ll store the approximate pin and chat ID encrypted. /weather off stops all alerts.",
+            ),
+            (s.t("বৃষ্টির খবর চালু করুন", "Enable rain alerts"), "weather_enable", plot.plot_id),
+            (s.t("শুধু পূর্বাভাস", "Forecast only"), "weather_cancel", None),
+        )
+        s.weather_plot, s.point = plot, point
+        return reply
+
+    def _weather(self, farmer, user, s, action="weather", value=None):
+        t = s.t
+        if self.channel != "telegram" or not self.weather.allowed(farmer):
+            return self._expired()
+        s.turn = s.draft = None
+        if action == "weather_stop":
+            self.weather.stop(farmer, value)
+            return self._reply(
+                s, t("বৃষ্টির খবর বন্ধ হয়েছে। /weather", "Rain alerts turned off. /weather")
+            )
+        if action == "weather_cancel":
+            return self._reply(s, t("সেটিংস বদলায়নি। /weather", "Settings unchanged. /weather"))
+        plots = memory.list_plots(farmer)
+        if action == "weather":
+            page = int(value or 0)
+            start = page * PLOTS_PER_PAGE
+            buttons = [
+                (f"{p.name} · {p.crop} · {p.village}", "weather_select", p.plot_id)
+                for p in plots[start : start + PLOTS_PER_PAGE]
+            ]
+            if page:
+                buttons.append((t("আগের জমিগুলো", "Previous plots"), "weather", page - 1))
+            if len(plots) > start + PLOTS_PER_PAGE:
+                buttons.append((t("পরের জমিগুলো", "Next plots"), "weather", page + 1))
+            return self._reply(
+                s,
+                t(
+                    "আগামীকালের বৃষ্টির পূর্বাভাস দেখতে জমি বাছুন। জমি যোগ করতে /plot। সব বন্ধ করতে /weather off।",
+                    "Choose a plot for tomorrow’s rain forecast. Add one with /plot. Stop all with /weather off.",
+                ),
+                *buttons,
+            )
+        plot = next((p for p in plots if p.plot_id == value), None)
+        if not plot:
+            return self._expired()
+        if action == "weather_enable":
+            if not s.point or s.weather_plot != plot:
+                return self._reply(s, t("আবার /weather খুলুন।", "Please reopen /weather."))
+            self.weather.enable(farmer, user, plot, s.point)
+            return self._reply(
+                s,
+                plot.name
+                + " · "
+                + t(
+                    "বৃষ্টির খবর চালু হয়েছে। বন্ধ করতে /weather",
+                    "Rain alerts enabled. Manage with /weather",
+                ),
+            )
+        buttons = []
+        status = ""
+        watch = self.weather.get(farmer, plot.plot_id)
+        if watch:
+            point = self.weather.saved_point(watch, plot.village)
+            if point:
+                buttons.append(
+                    (t("পূর্বাভাস দেখুন", "Check saved location"), "weather_preview", plot.plot_id)
+                )
+                status = (
+                    t("বৃষ্টির খবর চালু আছে।", "Rain alerts are on.") + f" 📍 {point[0]}, {point[1]}\n"
+                )
+                if action == "weather_preview":
+                    s.weather_plot = plot
+                    s.point = None
+                    return self.weather_pin(user, *point)
+            else:
+                status = t("নতুন পিন দিন। খবর আপাতত বন্ধ।\n", "Alerts paused. Choose a new pin.\n")
+            buttons.append(
+                (
+                    t("এই জমির খবর বন্ধ করুন", "Stop alerts for this plot"),
+                    "weather_stop",
+                    plot.plot_id,
+                )
+            )
+        reply = self._reply(
+            s,
+            plot.name
+            + " · "
+            + plot.village
+            + "\n"
+            + status
+            + t(
+                "📎 → Location থেকে জমির কাছের একটি পিন পাঠান। লাইভ লোকেশন নয়। আনুমানিক স্থান (০.১°) Open-Meteo-তে পাঠিয়ে পূর্বাভাস দেখাব। /cancel",
+                "Use 📎 → Location to send a nearby static pin. I’ll send only coordinates rounded to 0.1° to Open-Meteo for a preview. /cancel",
+            ),
+            *buttons,
+        )
+        s.weather_plot = plot
+        return reply
+
     @staticmethod
     def _guide(session: Session) -> str:
         return session.t(
@@ -302,6 +515,9 @@ class DiaryOrchestrator:
             "📝 /work — কী করেছেন বা কী করবেন, তারিখসহ লিখুন।\n"
             "✅ /history — আগের কাজ দেখুন বা পরিকল্পিত কাজ শেষ হলে জানান।\n"
             "🔔 /reminders — কাজের পরের দিন খোঁজ নেওয়া চালু বা বন্ধ করুন।\n"
+            "🌦️ /weather — জমির বৃষ্টির পূর্বাভাস ও খবর।\n"
+            "⚠️ /alerts — জেলার সরকারি সতর্কবার্তা।\n"
+            "🌱 /today — আজকের পরামর্শ ও ঐচ্ছিক AI পর্যালোচনা।\n"
             "🌀 /drill — গোসাবার কাল্পনিক ঘূর্ণিঝড় মহড়া। আসল সতর্কতা নয়।\n"
             "💧 /ask — ধান বা আলুর জমিতে জল নিয়ে কী দেখবেন জানুন। যেমন, “আজ কী দেখব?”\n\n"
             "🎙 /voice — বাংলায় কথা বলুন। কী শুনেছি মিলিয়ে নিন। শুধু লিখতে /text চাপুন।\n\n"
@@ -313,6 +529,9 @@ class DiaryOrchestrator:
             "📝 /work — Record a task you finished or plan to do, with its date.\n"
             "✅ /history — Review past work or mark a plan complete.\n"
             "🔔 /reminders — Turn next-day check-ins on or off.\n"
+            "🌦️ /weather — Preview rain and manage plot alerts.\n"
+            "⚠️ /alerts — Official West Bengal district notices.\n"
+            "🌱 /today — Get one next step with optional AI review.\n"
             "🌀 /drill — Practice a simulated Gosaba cyclone and record sample damage.\n"
             "💧 /ask — Get a water check for rice or potatoes. Try “What should I check today?”\n\n"
             "🎙 For Bengali voice notes, choose বাংলা with /language, then tap /voice. "
@@ -352,6 +571,8 @@ class DiaryOrchestrator:
             *self._field_buttons(session),
             *self._voice_buttons(session),
             (session.t("কাজের পরে খোঁজ নিন", "Check-in settings"), "reminders", None),
+            (session.t("বৃষ্টির খবর", "Rain alerts"), "weather", None),
+            (session.t("জেলার সতর্কবার্তা", "District alerts"), "alerts", None),
             (session.t("নতুন জমি যোগ করুন", "Add a plot"), "add", None),
             (session.t("খাতা মুছুন", "Delete diary"), "forget", None),
         )
@@ -397,7 +618,7 @@ class DiaryOrchestrator:
             return self._add_plot(session)
         if command == "/cancel":
             return self._menu(session, session.t("বর্তমান কাজটি বাতিল হয়েছে।", "Cancelled."))
-        if command in ("/ask", "/work", "/history"):
+        if command in ("/ask", "/work", "/history", "/today"):
             parts = text.split(maxsplit=1)
             return self._begin_field(
                 farmer_id, session, command[1:], parts[1] if len(parts) > 1 else ""
@@ -544,7 +765,15 @@ class DiaryOrchestrator:
             return self._menu(session, session.t("বর্তমান কাজটি বাতিল হয়েছে।", "Cancelled."))
         if action == "add":
             return self._add_plot(session)
-        if action in ("ask", "work", "history"):
+        if action in ("today_rank", "today_history"):
+            plot = next((p for p in memory.list_plots(farmer_id) if p.plot_id == value), None)
+            if not plot:
+                return self._expired()
+            if action == "today_history":
+                session.turn = FieldTurn("history", plot=plot)
+                return self._field(farmer_id, session)
+            return self._today_brief(farmer_id, session, plot, True)
+        if action in ("ask", "work", "history", "today"):
             return self._begin_field(farmer_id, session, action)
         if action.startswith("field_") and session.turn:
             return self._field(farmer_id, session, action, value)
@@ -661,6 +890,17 @@ class DiaryOrchestrator:
             return self._ask_plot(session)
         memory.save_plot(farmer_id, draft.as_plot())
         self.store.complete_onboarding(farmer_id)
+        if draft.correction:
+            watch = self.weather.get(farmer_id, draft.plot_id)
+            if watch and not self.weather.saved_point(watch, draft.values[0]):
+                self.weather.stop(farmer_id, draft.plot_id)
+                return self._menu(
+                    session,
+                    session.t(
+                        "জমি সংরক্ষিত। নতুন গ্রামের জন্য /weather দিয়ে পিন দিন।",
+                        "Plot saved. Rain alerts stopped for this plot. Set a new pin with /weather.",
+                    ),
+                )
         return self._menu(session, session.t("জমির তথ্য খাতায় রাখা হয়েছে।", "Plot saved to your diary."))
 
     def _diary(self, farmer_id: str, session: Session, page: int = 0) -> Reply:
@@ -889,10 +1129,49 @@ class DiaryOrchestrator:
     @staticmethod
     def _field_buttons(session: Session) -> list[SessionAction]:
         return [
+            (session.t("আজকের পরামর্শ", "Today’s next step"), "today", None),
             (session.t("জমির পরামর্শ", "Ask about a plot"), "ask", None),
             (session.t("কাজ লিখুন", "Log work"), "work", None),
             (session.t("কাজের হিসাব", "Work history"), "history", None),
         ]
+
+    def _today_brief(self, farmer_id: str, session: Session, plot: Plot, use_ai: bool) -> Reply:
+        t = session.t
+        day = _today()
+        records = memory.list_work(farmer_id, plot.plot_id)
+        watch = self.weather.get(farmer_id, plot.plot_id)
+        point = self.weather.saved_point(watch, plot.village) if watch else None
+        rain = None
+        if point:
+            try:
+                rain = weather.forecast(point, day + timedelta(days=1))
+            except (HTTPError, ValueError):
+                trace.flag("Forecast unavailable")
+        settings = get_settings()
+        brief = daily.recommend(
+            plot,
+            records,
+            day,
+            rain,
+            t,
+            key=settings.groq_api_key if use_ai else "",
+            model=settings.groq_advice_model,
+        )
+        session.turn = None
+        if not brief.can_rank or not settings.groq_api_key:
+            return self._menu(session, brief.text)
+        return self._reply(
+            session,
+            t(
+                "একবার AI দিয়ে বাছাই করবেন? Groq-এ শুধু ফসলের ধরন, রোপণ ও কাজের সময়ের ব্যবধান, কাজের অবস্থা আর পূর্বাভাসের সংখ্যা যাবে। নাম, ঠিকানা বা কাজের বিবরণ যাবে না।",
+                "Optional AI review sends Groq crop type, relative timing, task status and forecast numbers once. Names, locations and notes stay private.",
+            )
+            + "\n\n"
+            + brief.text,
+            (t("একবার AI দিয়ে দেখুন", "Review once with AI"), "today_rank", plot.plot_id),
+            (t("কাজের হিসাব", "Work history"), "today_history", plot.plot_id),
+            (t("ফিরে যান", "Back"), "cancel", None),
+        )
 
     def _begin_field(self, farmer_id: str, session: Session, mode: str, text: str = "") -> Reply:
         session.draft = None
@@ -937,6 +1216,8 @@ class DiaryOrchestrator:
             action = ""
         plot = turn.plot
         heading = f"{plot.name} · {plot.crop} · {plot.village}\n"
+        if turn.mode == "today":
+            return self._today_brief(farmer_id, session, plot, False)
         if turn.mode == "ask":
             if action == "input":
                 turn.text = str(value)
@@ -1086,6 +1367,10 @@ class DiaryOrchestrator:
         job = self.followups.get(event_id, farmer_id)
         if not job or not job.attempts:
             return self._expired()
+        if action in ("check_open", "check_revisit"):
+            if (action == "check_revisit") != (job.state == "revisit"):
+                return self._expired()
+            action = "check_open"
         if session.turn and session.turn.mode == "history":
             session.turn = None
         if session.turn or session.draft or session.heard:
@@ -1123,7 +1408,19 @@ class DiaryOrchestrator:
         result = action.split("_")[-1]
         if result not in ("better", "same", "worse", "notyet"):
             return self._expired()
-        if not action.startswith("check_save_"):
+        again = action.startswith("check_again_")
+        if not again and not action.startswith("check_save_"):
+            options = []
+            if job.state == "pending" and result in REVISIT_DAYS:
+                day = local(self.followups.clock()).date() + timedelta(days=REVISIT_DAYS[result])
+                options.append(
+                    (
+                        t("রাখুন ও আবার জিজ্ঞাসা করুন", "Save and ask again")
+                        + f" · {day:%d/%m} 09:00 IST",
+                        "check_again_" + result,
+                        event_id,
+                    )
+                )
             return self._reply(
                 session,
                 heading
@@ -1131,25 +1428,48 @@ class DiaryOrchestrator:
                 + "\n"
                 + t("এই উত্তর রাখব?", "Save this report?"),
                 (t("হ্যাঁ, রাখুন", "Confirm"), "check_save_" + result, event_id),
+                *options,
                 back,
             )
         updated = replace(
             work,
             outcome=result,
             reported_on=local(self.followups.clock()).date().isoformat(),
-            planned=not work.done,
+            planned=work.planned or not work.done,
             done=result != "notyet",
+            previous_outcome=work.outcome,
+            previous_reported_on=work.reported_on,
         )
         memory.save_work(farmer_id, plot, updated)
-        self.followups.finish(job, "answered")
+        due = self.followups.revisit(job, result) if again else None
+        if not due:
+            self.followups.finish(job, "answered")
         message = t("উত্তর রাখা হয়েছে।", "Report saved.") + "\n" + guide.line(updated, t)
+        if due:
+            message += (
+                "\n"
+                + t("আর একবার খোঁজ নেব", "One more check-in")
+                + f" · {local(due):%Y-%m-%d %H:%M} IST"
+            )
         if result == "worse":
             message += "\n" + t(
                 "আজই স্থানীয় কৃষি দপ্তরে যোগাযোগ করুন।", "Contact your local agriculture office today."
             )
-        elif result == "same":
+        elif result == "same" and work.outcome == "same":
             message += "\n" + t(
-                "আজ জল নিয়ে কী দেখবেন জানতে /ask চাপুন।", "Use /ask for today’s water check."
+                "দুটি রিপোর্ট আজই স্থানীয় কৃষি দপ্তর বা কৃষি বিজ্ঞান কেন্দ্রে দেখান।",
+                "Share both observations with your local agriculture office or KVK today.",
+            )
+        elif result == "same":
+            message += "\n" + t("আজ কী দেখবেন জানতে /today চাপুন।", "Use /today for the next step.")
+        elif result == "notyet":
+            message += "\n" + t(
+                "কাজটি বাকি আছে। শেষ হলে /history খুলুন।",
+                "The task stays open. Use /history when finished.",
+            )
+        else:
+            message += "\n" + t(
+                "পরিবর্তন দেখতে /history খুলুন।", "See the recorded improvement in /history."
             )
         return self._menu(session, message)
 

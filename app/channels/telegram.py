@@ -5,6 +5,7 @@ import asyncio
 import io
 import logging
 from pathlib import Path
+from xml.etree.ElementTree import ParseError
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.enums import ChatType
@@ -21,6 +22,8 @@ from aiogram.types import (
 )
 from aiogram.utils.token import TokenValidationError
 from aiohttp import ClientError
+from cryptography.fernet import InvalidToken
+from httpx import HTTPError
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import get_settings
@@ -29,13 +32,18 @@ from app.memory import DiaryMemoryError
 from app.orchestrator import DiaryOrchestrator, Reply
 from app.scheduler import drills
 from app.scheduler.followups import FollowUps, local
+from app.scheduler.warnings import Warnings
+from app.scheduler.weather import Weather
 from app.speech import audio
 from app.speech.bengali import spoken_reply
 
 log = logging.getLogger(__name__)
 
 COMMANDS = [
+    BotCommand(command="alerts", description="জেলার সতর্কবার্তা · NDMA district alerts"),
     BotCommand(command="help", description="ব্যবহার নির্দেশিকা · Features and examples"),
+    BotCommand(command="weather", description="বৃষ্টির খবর · Rain forecast and alerts"),
+    BotCommand(command="today", description="আজকের পরামর্শ · Today’s next step and AI review"),
     BotCommand(command="start", description="ফসল খাতা খুলুন · Start"),
     BotCommand(command="plot", description="নতুন জমি যোগ করুন · Add a plot"),
     BotCommand(command="diary", description="আমার খাতা দেখুন বা সংশোধন করুন · View or edit diary"),
@@ -104,6 +112,18 @@ def diary_router(diary: DiaryOrchestrator) -> Router:
         )
         voice = await asyncio.to_thread(diary.voice_enabled, str(message.from_user.id))
         await send_reply(message, reply, voice=voice)
+
+    @router.message(F.chat.type == ChatType.PRIVATE, F.from_user, F.location)
+    async def location_message(message: Message) -> None:
+        assert message.from_user and message.location
+        pin = message.location
+        if pin.live_period:
+            await message.answer("স্থির পিন পাঠান। · Please send a static pin instead.")
+            return
+        reply = await asyncio.to_thread(
+            diary.weather_pin, str(message.from_user.id), pin.latitude, pin.longitude
+        )
+        await send_reply(message, reply)
 
     @router.message(F.chat.type == ChatType.PRIVATE, F.from_user, F.voice)
     async def voice_message(message: Message) -> None:
@@ -180,12 +200,28 @@ async def deliver_due(bot: Bot, queue: FollowUps, lock: asyncio.Lock) -> None:
             else:
                 title = "শেষবার মনে করিয়ে দিচ্ছি" if job.attempts else "জমির খবর"
                 question = "কাজের পরে কী পরিবর্তন হয়েছে?" if work.done else "কাজটি করেছেন?"
+            revisit = job.state == "revisit"
+            if revisit:
+                title = "Follow-up you requested" if english else "আপনার অনুরোধে আবার খোঁজ নিচ্ছি"
+                if work.outcome == "same":
+                    question = (
+                        "You saw no change last time. What has changed since then?"
+                        if english
+                        else "আগে কোনো পরিবর্তন দেখেননি। এখন কেমন আছে?"
+                    )
+                else:
+                    question = (
+                        "You hadn’t finished this task. Is it done now?"
+                        if english
+                        else "আগে কাজটি বাকি ছিল। এখন কি শেষ হয়েছে?"
+                    )
+                question = f"{work.reported_on} · {question}"
             markup = InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
                         InlineKeyboardButton(
                             text="Report back" if english else "খবর দিন",
-                            callback_data="fk:check:" + event_id,
+                            callback_data=("fk:revisit:" if revisit else "fk:check:") + event_id,
                         )
                     ]
                 ]
@@ -252,6 +288,70 @@ async def deliver_drills(
             log.warning("SIMULATED drill unavailable (%s)", type(error).__name__)
 
 
+async def deliver_weather(bot: Bot, queue: Weather, lock: asyncio.Lock) -> None:
+    cache = {}
+    for job in await asyncio.to_thread(queue.due):
+        try:
+            lease = await asyncio.to_thread(queue.reserve, job)
+            if not lease:
+                continue
+            recipient, point, village = lease
+            day, text = await asyncio.to_thread(queue.prepare, job, point, village, cache)
+            async with lock:
+                if await asyncio.to_thread(queue.finish, job, day) and text:
+                    await bot.send_message(
+                        chat_id=recipient,
+                        text=text,
+                        link_preview_options=LinkPreviewOptions(is_disabled=True),
+                        request_timeout=10,
+                    )
+        except (
+            InvalidToken,
+            HTTPError,
+            ValueError,
+            DiaryMemoryError,
+            TelegramAPIError,
+            TimeoutError,
+            ClientError,
+        ) as error:
+            log.warning("Rain outlook unavailable (%s)", type(error).__name__)
+
+
+async def deliver_warnings(bot: Bot, queue: Warnings, lock: asyncio.Lock):
+    for row, notice, english in await asyncio.to_thread(queue.pending):
+        async with lock:
+            recipient = await asyncio.to_thread(queue.claim, row, notice)
+            if recipient is None:
+                continue
+            try:
+                await bot.send_message(
+                    chat_id=recipient,
+                    text=notice.render(english),
+                    link_preview_options=LinkPreviewOptions(is_disabled=True),
+                    request_timeout=10,
+                )
+            except (TelegramAPIError, TimeoutError, ClientError) as error:
+                log.warning("District notice delivery failed (%s)", type(error).__name__)
+
+
+async def poll_warnings(bot: Bot, queue: Warnings, lock: asyncio.Lock):
+    while True:
+        try:
+            await deliver_warnings(bot, queue, lock)
+        except (HTTPError, ValueError, ParseError, SQLAlchemyError, OverflowError) as error:
+            log.warning("District warnings unavailable (%s)", type(error).__name__)
+        await asyncio.sleep(300)
+
+
+async def poll_weather(bot: Bot, queue: Weather, lock: asyncio.Lock) -> None:
+    while True:
+        try:
+            await deliver_weather(bot, queue, lock)
+        except SQLAlchemyError:
+            log.warning("Weather storage unavailable")
+        await asyncio.sleep(60)
+
+
 async def poll_checkins(
     bot: Bot, queue: FollowUps, lock: asyncio.Lock, heartbeat: Path | None = None
 ) -> None:
@@ -299,6 +399,8 @@ async def run_bot(*, check_only: bool, heartbeat: Path | None = None) -> None:
             dispatcher.include_router(diary_router(diary))
             async with asyncio.TaskGroup() as tasks:
                 scheduler = tasks.create_task(poll_checkins(bot, diary.followups, lock, heartbeat))
+                forecasts = tasks.create_task(poll_weather(bot, diary.weather, lock))
+                notices = tasks.create_task(poll_warnings(bot, diary.warnings, lock))
                 try:
                     await dispatcher.start_polling(
                         bot,
@@ -308,6 +410,8 @@ async def run_bot(*, check_only: bool, heartbeat: Path | None = None) -> None:
                     )
                 finally:
                     scheduler.cancel()
+                    forecasts.cancel()
+                    notices.cancel()
     except (TelegramAPIError, TokenValidationError) as error:
         raise SystemExit(f"Telegram could not start ({type(error).__name__}).") from None
 
