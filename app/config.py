@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     telegram_bot_token: SecretStr = SecretStr("")
     gemini_api_key: str = ""
     groq_api_key: str = ""
+    data_gov_in_api_key: SecretStr = SecretStr("")
     groq_advice_model: str = "openai/gpt-oss-20b"
     openrouter_api_key: str = ""
 

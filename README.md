@@ -45,6 +45,7 @@ Foshol Khata keeps the plan, completion date and reported outcome together. Farm
 | Manage voice and follow-ups | `/voice`, `/text`, `/reminders` |
 | Preview tomorrow’s rain or manage alerts | `/weather`, `/weather off` |
 | Subscribe to official district notices or stop them | `/alerts`, `/alerts off` |
+| Compare mandi prices and set a price target | `/market`, `/market off` |
 | See one suggested next step for a plot | `/today` |
 | Practise a simulated cyclone check-in | `/drill` |
 | Cancel the current step or request diary deletion | `/cancel`, `/forget` |
@@ -56,6 +57,18 @@ Foshol Khata keeps the plan, completion date and reported outcome together. Farm
 Send `/today` and choose a rice or potato plot with a planting date. The bot checks the current season’s completed work, open plans through tomorrow and any forecast available from a saved weather pin. For example, a farmer with work planned tomorrow and rain in the forecast gets a prompt to review that plan this evening. Another farmer may see a sourced water observation. A worsening report takes priority and prompts a referral.
 
 The first suggestion uses local rules. When several actions apply, **Review once with AI** lets Groq choose among them. Each request sends only a standard crop category, relative timings, task states, available precipitation figures and permitted action IDs. Plot names, locations, identifiers and diary notes stay out of the AI request. The bot displays its own bilingual wording, rejects unexpected responses and falls back to local rules on failure. It never saves a recommendation as completed work. Scheduled rain alerts link to `/today` and do not call Groq.
+
+## West Bengal mandi prices
+
+Open `/market` in a private Telegram chat. Select paddy, rice or potato, then choose a market and variety. The bot shows the reporting date, minimum, maximum and modal wholesale price in rupees per quintal. The change compares the previous available report for the same district, market, commodity, variety and grade. Only today’s and yesterday’s quotes appear as current in India. Actual sale prices can differ.
+
+Enter a target in whole rupees using Bengali or English digits. Confirm **Enable price alerts** to replace your previous target. The bot stores one target, the selected market series and an encrypted chat ID. Between 8 am and 8 pm IST it sends at most one alert per report date when the modal price meets or exceeds your target. It reserves delivery before sending, so a timeout can result in a missed alert. Use `/market off` to remove the subscription.
+
+Run `uv run alembic upgrade head` before restarting the Telegram worker. With `DATA_GOV_IN_API_KEY` configured, it requests [daily mandi reports from data.gov.in](https://data.gov.in/apis/9ef84268-d588-465a-a308-a864a43d0070) every 30 minutes. If the key is missing, the service fails or the response lacks recent supported quotes, the worker can read public [Roz Bhav district tables](https://rozbhav.in/mandi/west-bengal/). Roz Bhav republishes AGMARKNET reports. Its requests contain no API key or farmer details. Successful backup downloads are spaced six hours apart per worker. Each backup quote links to its district page.
+
+Data availability depends on publication dates and the backup site's table format. The importer skips district averages and unrecognized tables. Existing government quotes take precedence for the same lot and date. Spelling or classification differences can create separate listings across sources. Comparison history builds as reports arrive. A failed refresh preserves previously loaded prices with their original dates.
+
+To load a trusted UTF-8 CSV export manually, run `uv run python -m app.scheduler.markets path/to/prices.csv` against the same database. Required columns are `state,district,market,commodity,variety,grade,arrival_date,min_price,max_price,modal_price`. Use day/month/year dates and rupees per quintal. The importer skips unsupported crops, malformed prices and reports outside the past 30 days.
 
 ## Official West Bengal district notices
 
@@ -179,6 +192,7 @@ Put the verified bot username (without `@`) in `web/.env.local` as `NEXT_PUBLIC_
 | `TELEGRAM_BOT_TOKEN` | Telegram bot polling | Create a bot via [@BotFather](https://t.me/BotFather) (`/newbot`) ([tutorial](https://core.telegram.org/bots/tutorial#obtain-your-bot-token)). |
 | `GROQ_API_KEY` | Bengali speech recognition and optional AI review | [Groq Console](https://console.groq.com/keys). |
 | `GROQ_ADVICE_MODEL` | Optional model override | Defaults to `openai/gpt-oss-20b`. Requires strict JSON schema support and low reasoning effort. |
+| `DATA_GOV_IN_API_KEY` | Automatic mandi price refresh | [India Open Government Data](https://www.data.gov.in/). Keep this server-side. |
 | `ADMIN_TOKEN` &amp; `DEMO_MODE` | Protected demo &amp; inspector endpoints | Generate a random hex secret; admin routes stay disabled unless `DEMO_MODE=true`. |
 
 Use [the example environment](.env.example) for local defaults. Only the public Telegram username belongs in the website’s public configuration. Keep private keys out of Git. Preserve the identity secret between restarts so existing users can retrieve their diaries.

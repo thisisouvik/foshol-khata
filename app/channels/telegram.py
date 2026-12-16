@@ -30,7 +30,7 @@ from app.config import get_settings
 from app.db.store import OperationalStore
 from app.memory import DiaryMemoryError
 from app.orchestrator import DiaryOrchestrator, Reply
-from app.scheduler import drills
+from app.scheduler import drills, markets
 from app.scheduler.followups import FollowUps, local
 from app.scheduler.warnings import Warnings
 from app.scheduler.weather import Weather
@@ -40,6 +40,7 @@ from app.speech.bengali import spoken_reply
 log = logging.getLogger(__name__)
 
 COMMANDS = [
+    BotCommand(command="market", description="বাজারদর · Mandi prices and target alerts"),
     BotCommand(command="alerts", description="জেলার সতর্কবার্তা · NDMA district alerts"),
     BotCommand(command="help", description="ব্যবহার নির্দেশিকা · Features and examples"),
     BotCommand(command="weather", description="বৃষ্টির খবর · Rain forecast and alerts"),
@@ -317,6 +318,36 @@ async def deliver_weather(bot: Bot, queue: Weather, lock: asyncio.Lock) -> None:
             log.warning("Rain outlook unavailable (%s)", type(error).__name__)
 
 
+async def deliver_prices(bot: Bot, queue: markets.Markets, lock: asyncio.Lock):
+    for watch, quote in await asyncio.to_thread(queue.pending):
+        async with lock:
+            message = await asyncio.to_thread(queue.claim, watch, quote)
+            if message:
+                try:
+                    await bot.send_message(
+                        chat_id=message[0],
+                        text=message[1],
+                        request_timeout=10,
+                        link_preview_options=LinkPreviewOptions(is_disabled=True),
+                    )
+                except (TelegramAPIError, TimeoutError, ClientError) as error:
+                    log.warning("Market delivery failed (%s)", type(error).__name__)
+
+
+async def poll_prices(bot: Bot, queue: markets.Markets, lock: asyncio.Lock):
+    key = get_settings().data_gov_in_api_key.get_secret_value().strip()
+    while True:
+        try:
+            await asyncio.to_thread(queue.refresh, key)
+        except (HTTPError, ValueError, KeyError, TypeError, SQLAlchemyError) as error:
+            log.warning("Mandi refresh unavailable (%s)", type(error).__name__)
+        try:
+            await deliver_prices(bot, queue, lock)
+        except SQLAlchemyError:
+            log.warning("Market storage unavailable")
+        await asyncio.sleep(1800)
+
+
 async def deliver_warnings(bot: Bot, queue: Warnings, lock: asyncio.Lock):
     for row, notice, english in await asyncio.to_thread(queue.pending):
         async with lock:
@@ -401,6 +432,7 @@ async def run_bot(*, check_only: bool, heartbeat: Path | None = None) -> None:
                 scheduler = tasks.create_task(poll_checkins(bot, diary.followups, lock, heartbeat))
                 forecasts = tasks.create_task(poll_weather(bot, diary.weather, lock))
                 notices = tasks.create_task(poll_warnings(bot, diary.warnings, lock))
+                prices = tasks.create_task(poll_prices(bot, diary.markets, lock))
                 try:
                     await dispatcher.start_polling(
                         bot,
@@ -412,6 +444,7 @@ async def run_bot(*, check_only: bool, heartbeat: Path | None = None) -> None:
                     scheduler.cancel()
                     forecasts.cancel()
                     notices.cancel()
+                    prices.cancel()
     except (TelegramAPIError, TokenValidationError) as error:
         raise SystemExit(f"Telegram could not start ({type(error).__name__}).") from None
 

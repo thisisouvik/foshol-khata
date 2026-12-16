@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Date, DateTime, Enum, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -44,6 +44,32 @@ class Farmer(Base):
         default=OnboardingState.AWAITING_CONSENT,
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+
+class MarketPrice(Base):
+    __tablename__ = "market_prices"
+    series: Mapped[str] = mapped_column(String(64), primary_key=True)
+    day = mapped_column(Date, primary_key=True)
+    district: Mapped[str] = mapped_column(String(100))
+    market: Mapped[str] = mapped_column(String(100))
+    crop: Mapped[str] = mapped_column(String(100))
+    variety: Mapped[str] = mapped_column(String(100))
+    grade: Mapped[str] = mapped_column(String(100))
+    low: Mapped[int] = mapped_column(Integer)
+    high: Mapped[int] = mapped_column(Integer)
+    modal: Mapped[int] = mapped_column(Integer)
+    provider: Mapped[str] = mapped_column(String(16), default="ogd", server_default="ogd")
+
+
+class PriceWatch(Base):
+    __tablename__ = "price_watches"
+    farmer_id: Mapped[str] = mapped_column(
+        ForeignKey("farmers.farmer_id", ondelete="CASCADE"), primary_key=True
+    )
+    series: Mapped[str] = mapped_column(String(64))
+    target: Mapped[int] = mapped_column(Integer)
+    destination: Mapped[str] = mapped_column(String(256))
+    last_day = mapped_column(Date, nullable=True)
 
 
 class WarningWatch(Base):

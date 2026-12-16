@@ -24,6 +24,7 @@ from app.db.models import (
     FollowUp,
     Identity,
     OnboardingState,
+    PriceWatch,
     WarningWatch,
     WeatherWatch,
     utc_now,
@@ -168,6 +169,8 @@ class OperationalStore:
 
     def revoke_consent(self, farmer_id: str, scope: ConsentScope) -> None:
         with self._sessions.begin() as session:
+            if scope == ConsentScope.MEMORY:
+                session.execute(delete(PriceWatch).where(PriceWatch.farmer_id == farmer_id))
             if scope in (ConsentScope.MEMORY, ConsentScope.REMINDERS):
                 session.execute(delete(FollowUp).where(FollowUp.farmer_id == farmer_id))
             session.execute(
@@ -231,6 +234,7 @@ class OperationalStore:
         with self._sessions.begin() as session:
             session.execute(delete(WeatherWatch).where(WeatherWatch.farmer_id == farmer_id))
             session.execute(delete(WarningWatch).where(WarningWatch.farmer_id == farmer_id))
+            session.execute(delete(PriceWatch).where(PriceWatch.farmer_id == farmer_id))
             session.execute(
                 update(CycloneDrill)
                 .where(CycloneDrill.farmer_id == farmer_id)

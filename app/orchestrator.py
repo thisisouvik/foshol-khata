@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.db.models import ConsentScope, OnboardingState
 from app.db.store import OperationalStore
 from app.memory import DiaryMemoryError, Plot
-from app.scheduler import drills, weather
+from app.scheduler import drills, markets, weather
 from app.scheduler.followups import REVISIT_DAYS, FollowUps, local
 from app.scheduler.warnings import DISTRICTS, PORTAL, Warnings
 from app.speech.bengali import normalize
@@ -80,6 +80,7 @@ class FieldTurn:
 
 @dataclass
 class Session:
+    price_series: str = ""
     weather_plot: Plot | None = None
     point: weather.Point | None = None
     destination: str = ""
@@ -117,6 +118,7 @@ class DiaryOrchestrator:
         self.drills = drills.Drills(store)
         self.weather = weather.Weather(store)
         self.warnings = Warnings(store)
+        self.markets = markets.Markets(store)
         self.channel = channel
         self._sessions: OrderedDict[str, Session] = OrderedDict()
 
@@ -223,8 +225,10 @@ class DiaryOrchestrator:
                 return self._reply(
                     session,
                     "🌱 ফসল খাতা · Foshol Khata\n"
-                    "জমি, ফসল আর চাষের কাজের হিসাব রাখুন।\n"
-                    "Keep track of your plots, crops and farm work.\n\n"
+                    "📈 ধান, চাল ও আলুর বাজারদর দেখুন। পছন্দের দামে খবর পান।\n"
+                    "Compare mandi prices and set price alerts with /market.\n\n"
+                    "🌱 জমির কাজের হিসাব রাখুন। বৃষ্টির খবর পান।\n"
+                    "Track farm work and get rain forecasts.\n\n"
                     "কোন ভাষায় এগিয়ে যেতে চান?\nWhich language would you like to use?",
                     ("বাংলা", "language", "bn"),
                     ("English", "language", "en"),
@@ -265,6 +269,8 @@ class DiaryOrchestrator:
                     return self._weather(farmer_id, channel_user_id, session, *selected)
                 if selected[0].startswith("alerts"):
                     return self._alerts(farmer_id, channel_user_id, session, *selected)
+                if selected[0].startswith("market"):
+                    return self._market(farmer_id, channel_user_id, session, *selected)
                 if selected[0].startswith("sim_"):
                     return self._drill(
                         farmer_id, channel_user_id, session, selected[0][4:], str(selected[1] or "")
@@ -278,6 +284,15 @@ class DiaryOrchestrator:
                         channel_user_id.encode()
                     ).decode()
                 return self._action(farmer_id, session, *selected)
+            if command == "/market" and self.markets.allowed(farmer_id):
+                stop = text.casefold().split()[1:] in (["off"], ["বন্ধ"])
+                return self._market(
+                    farmer_id, channel_user_id, session, "market_off" if stop else "market"
+                )
+            if session.price_series and not command.startswith("/"):
+                return self._market(
+                    farmer_id, channel_user_id, session, "market_target", text.strip()
+                )
             if command == "/alerts" and self.warnings.allowed(farmer_id):
                 stop = text.casefold().split()[1:] in (["off"], ["বন্ধ"])
                 return self._alerts(
@@ -309,6 +324,7 @@ class DiaryOrchestrator:
 
     @staticmethod
     def _reply(session: Session, text: str, *actions: SessionAction) -> Reply:
+        session.price_series = ""
         session.weather_plot = session.point = None
         session.heard = None
         session.actions = {}
@@ -319,6 +335,126 @@ class DiaryOrchestrator:
             buttons.append(Button(label, callback))
         session.buttons = tuple(buttons)
         return Reply(text, session.buttons)
+
+    def _market(self, farmer, user, s, action, value=None):
+        t = s.t
+        if self.channel != "telegram" or not self.markets.allowed(farmer):
+            return self._expired()
+        s.turn = s.draft = None
+        if action == "market_off":
+            self.markets.stop(farmer)
+            return self._reply(s, t("দরের খবর বন্ধ হয়েছে।", "Price alerts are off."))
+        quotes = self.markets.latest()
+        back = (t("বাজারদর", "Market prices"), "market", None)
+        if action == "market":
+            watch = self.markets.get(farmer)
+            buttons = [
+                (t(*labels), "market_list", key + "|0")
+                for key, labels in markets.CROPS.items()
+                if any(markets.crop_group(q.crop) == key for q in quotes.values())
+            ]
+            title = t(
+                "পশ্চিমবঙ্গ · ফসল বাছুন। দর প্রতি কুইন্টালে।",
+                "West Bengal · Choose a crop. Prices per quintal.",
+            )
+            if not buttons:
+                title = (
+                    t("আজ বা গতকালের দর পাওয়া যায়নি।", "No quotes for today or yesterday.")
+                    + "\n"
+                    + markets.SOURCE
+                )
+            if watch:
+                active = quotes.get(watch.series)
+                title += "\n" + t("লক্ষ্য", "Target") + " · " + markets.money(watch.target)
+                if active:
+                    title += (
+                        f" · {active.market} · {active.crop} · {active.variety} · {active.grade}"
+                    )
+                buttons.append((t("দরের খবর বন্ধ করুন", "Stop price alerts"), "market_off", None))
+            return self._reply(s, title, *buttons)
+        if action == "market_list":
+            crop, number = value.split("|")
+            page = int(number)
+            rows = sorted(
+                (q for q in quotes.values() if markets.crop_group(q.crop) == crop),
+                key=lambda q: (q.district, q.market, q.variety, q.grade),
+            )
+            lines = [
+                t(
+                    "জেলা ও বাজার · প্রচলিত দর প্রতি কুইন্টালে",
+                    "District and market · Modal price per quintal",
+                )
+            ]
+            buttons = []
+            for i, q in enumerate(rows[page * 5 : page * 5 + 5], 1):
+                lines.append(
+                    f"{i}. {q.district} · {q.market}\n{q.crop} · {q.variety} · {q.grade} · {markets.money(q.modal)} ({q.day:%d/%m})"
+                )
+                buttons.append(
+                    (f"{i} · {q.market[:30]} · {markets.money(q.modal)}", "market_view", q.series)
+                )
+            if page:
+                buttons.append((t("আগে", "Previous"), "market_list", f"{crop}|{page - 1}"))
+            if (page + 1) * 5 < len(rows):
+                buttons.append((t("পরে", "Next"), "market_list", f"{crop}|{page + 1}"))
+            return self._reply(s, "\n".join(lines), *buttons, back)
+        if action == "market_target":
+            series = s.price_series
+            digits = value.translate(DIGITS)
+            if (
+                not digits.isascii()
+                or not digits.isdecimal()
+                or len(digits) > 7
+                or not 1 <= int(digits) <= 1_000_000
+            ):
+                return Reply(
+                    t("১ থেকে ১০০০০০০ পর্যন্ত পূর্ণ টাকা লিখুন।", "Enter whole rupees from 1 to 1000000."),
+                    s.buttons,
+                )
+            target = int(digits) * 100
+        elif action == "market_enable":
+            series, amount = value.split("|")
+            target = int(amount)
+        else:
+            series = value
+        q = quotes.get(series)
+        if not q:
+            return self._reply(
+                s, t("দরটি পুরোনো। আবার বাজার বাছুন।", "Quote expired. Choose a market again."), back
+            )
+        if action == "market_enable":
+            self.markets.enable(farmer, user, series, target)
+            return self._reply(
+                s,
+                t("দরের খবর চালু হয়েছে।", "Price alerts enabled.")
+                + f" {q.market} · {q.crop} · {markets.money(target)}\n/market off",
+            )
+        summary = markets.describe(q, self.markets.previous(q), t)
+        if action == "market_target":
+            return self._reply(
+                s,
+                summary
+                + "\n\n"
+                + markets.money(target)
+                + t(
+                    " বা বেশি হলে খবর দেব? সকাল ৮টা থেকে রাত ৮টা পর্যন্ত প্রতি তারিখের দরের জন্য একবার। আগের লক্ষ্য বদলে যাবে। চ্যাট আইডি এনক্রিপ্ট করে রাখব।",
+                    " or higher? Get one alert per quote date between 8 am and 8 pm IST. This replaces your current target and stores your encrypted chat ID.",
+                ),
+                (t("চালু করুন", "Enable price alerts"), "market_enable", f"{series}|{target}"),
+                back,
+            )
+        reply = self._reply(
+            s,
+            summary
+            + "\n\n"
+            + t(
+                "লক্ষ্য ঠিক করতে প্রতি কুইন্টালের দর পূর্ণ টাকায় লিখুন। যেমন ২০০০।",
+                "To set a target, type whole rupees per quintal, for example 2000.",
+            ),
+            back,
+        )
+        s.price_series = series
+        return reply
 
     def _alerts(self, farmer, user, s, action, value=None):
         t = s.t
@@ -517,6 +653,7 @@ class DiaryOrchestrator:
             "🔔 /reminders — কাজের পরের দিন খোঁজ নেওয়া চালু বা বন্ধ করুন।\n"
             "🌦️ /weather — জমির বৃষ্টির পূর্বাভাস ও খবর।\n"
             "⚠️ /alerts — জেলার সরকারি সতর্কবার্তা।\n"
+            "📈 /market — ধান, চাল ও আলুর দর তুলনা করুন। পছন্দের দামে খবর পান।\n"
             "🌱 /today — আজকের পরামর্শ ও ঐচ্ছিক AI পর্যালোচনা।\n"
             "🌀 /drill — গোসাবার কাল্পনিক ঘূর্ণিঝড় মহড়া। আসল সতর্কতা নয়।\n"
             "💧 /ask — ধান বা আলুর জমিতে জল নিয়ে কী দেখবেন জানুন। যেমন, “আজ কী দেখব?”\n\n"
@@ -531,6 +668,7 @@ class DiaryOrchestrator:
             "🔔 /reminders — Turn next-day check-ins on or off.\n"
             "🌦️ /weather — Preview rain and manage plot alerts.\n"
             "⚠️ /alerts — Official West Bengal district notices.\n"
+            "📈 /market — Compare paddy, rice and potato prices. Set a target per quintal.\n"
             "🌱 /today — Get one next step with optional AI review.\n"
             "🌀 /drill — Practice a simulated Gosaba cyclone and record sample damage.\n"
             "💧 /ask — Get a water check for rice or potatoes. Try “What should I check today?”\n\n"
@@ -573,6 +711,7 @@ class DiaryOrchestrator:
             (session.t("কাজের পরে খোঁজ নিন", "Check-in settings"), "reminders", None),
             (session.t("বৃষ্টির খবর", "Rain alerts"), "weather", None),
             (session.t("জেলার সতর্কবার্তা", "District alerts"), "alerts", None),
+            (session.t("বাজারদর", "Market prices"), "market", None),
             (session.t("নতুন জমি যোগ করুন", "Add a plot"), "add", None),
             (session.t("খাতা মুছুন", "Delete diary"), "forget", None),
         )
