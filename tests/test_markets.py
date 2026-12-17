@@ -259,7 +259,8 @@ def test_cancel_after_selection(farm, change):
     f.bot.send_message.assert_not_awaited()
 
 
-def test_bengali_market_flow(farm):
+def test_bengali_market_flow(farm, monkeypatch):
+    monkeypatch.setattr("app.memory.list_plots", lambda _farmer: [])
     f = farm
     data = {"market": "Kalyani APMC", "variety": "Jyoti"}
     f.queue.ingest(
