@@ -16,6 +16,7 @@ from sqlalchemy import delete, or_, select, update
 from app.db.models import ConsentScope, MarketPrice, PriceWatch, utc_now
 from app.scheduler import rozbhav
 from app.scheduler.followups import local
+from app.scheduler.market_labels import label, number
 
 RESOURCE = "9ef84268-d588-465a-a308-a864a43d0070"
 API = "https://api.data.gov.in/resource/" + RESOURCE
@@ -34,8 +35,8 @@ def price(value):
     return int(amount * 100)
 
 
-def money(paise):
-    return "₹" + format(Decimal(paise) / 100, ",.2f").removesuffix(".00")
+def money(paise, t):
+    return number("₹" + format(Decimal(paise) / 100, ",.2f").removesuffix(".00"), t)
 
 
 def parse(row, today):
@@ -100,27 +101,34 @@ def fetch(key):
     raise ValueError("Incomplete price response")
 
 
+def lot(q, t):
+    return " · ".join(label(value, t) for value in (q.crop, q.variety, q.grade))
+
+
 def describe(q, previous, t):
     lines = [
-        f"{q.market} · {q.district}",
-        f"{q.crop} · {q.variety} · {q.grade}",
-        f"{q.day:%d/%m/%Y} · "
+        f"{label(q.market, t)} · {label(q.district, t)}",
+        lot(q, t),
+        number(q.day.strftime("%d/%m/%Y"), t)
+        + " · "
         + t("প্রচলিত দর", "Modal price")
-        + f" {money(q.modal)}"
+        + f" {money(q.modal, t)}"
         + t("/কুইন্টাল", "/quintal"),
-        t("সর্বনিম্ন–সর্বোচ্চ", "Low–high") + f" · {money(q.low)}–{money(q.high)}",
+        t("সর্বনিম্ন–সর্বোচ্চ", "Low–high") + f" · {money(q.low, t)}–{money(q.high, t)}",
     ]
     if previous:
         diff = q.modal - previous.modal
         sign = "+" if diff > 0 else "−" if diff < 0 else ""
         lines.append(
             t("আগের দর", "Previous quote")
-            + f" ({previous.day:%d/%m}) · {money(previous.modal)} ({sign}{money(abs(diff))})"
+            + f" ({number(previous.day.strftime('%d/%m'), t)}) · {money(previous.modal, t)} ({sign}{money(abs(diff), t)})"
         )
     if q.provider == "rozbhav":
-        lines.append("AGMARKNET · Roz Bhav · " + rozbhav.url(q.district))
+        lines.append(
+            t("অ্যাগমার্কনেট · রোজ ভাব · ", "AGMARKNET · Roz Bhav · ") + rozbhav.url(q.district)
+        )
     else:
-        lines.append("AGMARKNET · " + SOURCE)
+        lines.append(t("অ্যাগমার্কনেট · ", "AGMARKNET · ") + SOURCE)
     return "\n".join(lines)
 
 
@@ -279,7 +287,7 @@ class Markets:
         text = (
             t("দর লক্ষ্যে পৌঁছেছে", "Price target reached")
             + " · "
-            + money(watch.target)
+            + money(watch.target, t)
             + "\n"
             + describe(q, self.previous(q), t)
             + "\n/market off"

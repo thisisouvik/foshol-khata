@@ -257,3 +257,49 @@ def test_cancel_after_selection(farm, change):
     assert f.queue.claim(watch, q) is None
     f.tick()
     f.bot.send_message.assert_not_awaited()
+
+
+def test_bengali_market_flow(farm):
+    f = farm
+    data = {"market": "Kalyani APMC", "variety": "Jyoti"}
+    f.queue.ingest(
+        [
+            row(**data, modal_price="2000.50"),
+            row(**data, arrival_date="15/12/2026", modal_price="1900"),
+        ],
+        provider="rozbhav",
+    )
+    f.tap(f.send("/language"), "বাংলা")
+    listing = f.tap(f.send("/market"), "আলু")
+    assert "১. নদিয়া · কল্যাণী এপিএমসি" in listing.text
+    assert "আলু · জ্যোতি · এফএকিউ · ₹২,০০০.৫০ (১৬/১২)" in listing.text
+    view = f.tap(listing, "১ · কল্যাণী এপিএমসি · ₹২,০০০.৫০")
+    assert "১৬/১২/২০২৬" in view.text and "+₹১০০.৫০" in view.text
+    assert "₹১,৮০০–₹২,৩০০" in view.text
+    assert "রোজ ভাব" in view.text and "rozbhav.in/mandi/west-bengal/nadia/" in view.text
+    preview = f.send("১৯৫০")
+    assert "₹১,৯৫০" in preview.text
+    assert "কল্যাণী এপিএমসি · আলু · ₹১,৯৫০" in f.tap(preview, "চালু করুন").text
+    f.restart()
+    assert "লক্ষ্য · ₹১,৯৫০ · কল্যাণী এপিএমসি · আলু · জ্যোতি" in f.send("/market").text
+    f.tick()
+    alert = f.bot.send_message.await_args.kwargs["text"]
+    assert "দর লক্ষ্যে পৌঁছেছে · ₹১,৯৫০" in alert
+    assert "কল্যাণী এপিএমসি · নদিয়া" in alert and "₹২,০০০.৫০" in alert
+    f.tap(f.send("/language"), "English")
+    assert "Target · ₹1,950 · Kalyani APMC · Potato · Jyoti · FAQ" in f.send("/market").text
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("Rice (Fine/Superfine/Grade A)", "চাল (সরু/অতি সরু/গ্রেড এ)"),
+        ("Paddy (common)", "ধান (সাধারণ)"),
+        ("Bishnupur(Bankura) APMC", "বিষ্ণুপুর(বাঁকুড়া) এপিএমসি"),
+        ("North 24 Parganas", "উত্তর ২৪ পরগনা"),
+        ("UnknownPlace APMC", "UnknownPlace এপিএমসি"),
+    ],
+)
+def test_market_label(source, expected):
+    assert markets.label(source, lambda bn, en: bn) == expected
+    assert markets.label(source, lambda bn, en: en) == source

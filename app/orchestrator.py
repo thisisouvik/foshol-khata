@@ -365,11 +365,9 @@ class DiaryOrchestrator:
                 )
             if watch:
                 active = quotes.get(watch.series)
-                title += "\n" + t("লক্ষ্য", "Target") + " · " + markets.money(watch.target)
+                title += "\n" + t("লক্ষ্য", "Target") + " · " + markets.money(watch.target, t)
                 if active:
-                    title += (
-                        f" · {active.market} · {active.crop} · {active.variety} · {active.grade}"
-                    )
+                    title += f" · {markets.label(active.market, t)} · {markets.lot(active, t)}"
                 buttons.append((t("দরের খবর বন্ধ করুন", "Stop price alerts"), "market_off", None))
             return self._reply(s, title, *buttons)
         if action == "market_list":
@@ -387,12 +385,15 @@ class DiaryOrchestrator:
             ]
             buttons = []
             for i, q in enumerate(rows[page * 5 : page * 5 + 5], 1):
+                index = markets.number(i, t)
+                name = markets.label(q.market, t)
+                price = markets.money(q.modal, t)
+                date_label = markets.number(q.day.strftime("%d/%m"), t)
                 lines.append(
-                    f"{i}. {q.district} · {q.market}\n{q.crop} · {q.variety} · {q.grade} · {markets.money(q.modal)} ({q.day:%d/%m})"
+                    f"{index}. {markets.label(q.district, t)} · {name}\n"
+                    f"{markets.lot(q, t)} · {price} ({date_label})"
                 )
-                buttons.append(
-                    (f"{i} · {q.market[:30]} · {markets.money(q.modal)}", "market_view", q.series)
-                )
+                buttons.append((f"{index} · {name[:30]} · {price}", "market_view", q.series))
             if page:
                 buttons.append((t("আগে", "Previous"), "market_list", f"{crop}|{page - 1}"))
             if (page + 1) * 5 < len(rows):
@@ -427,7 +428,7 @@ class DiaryOrchestrator:
             return self._reply(
                 s,
                 t("দরের খবর চালু হয়েছে।", "Price alerts enabled.")
-                + f" {q.market} · {q.crop} · {markets.money(target)}\n/market off",
+                + f" {markets.label(q.market, t)} · {markets.label(q.crop, t)} · {markets.money(target, t)}\n/market off",
             )
         summary = markets.describe(q, self.markets.previous(q), t)
         if action == "market_target":
@@ -435,7 +436,7 @@ class DiaryOrchestrator:
                 s,
                 summary
                 + "\n\n"
-                + markets.money(target)
+                + markets.money(target, t)
                 + t(
                     " বা বেশি হলে খবর দেব? সকাল ৮টা থেকে রাত ৮টা পর্যন্ত প্রতি তারিখের দরের জন্য একবার। আগের লক্ষ্য বদলে যাবে। চ্যাট আইডি এনক্রিপ্ট করে রাখব।",
                     " or higher? Get one alert per quote date between 8 am and 8 pm IST. This replaces your current target and stores your encrypted chat ID.",
