@@ -34,6 +34,26 @@
 
 **Release status.** This repository includes Phases 1–20. The [silent rehearsal](output/diary-replay.mp4) covers an earlier version with simulated delivery. The narrated phone demo is pending. Check `/help` for `/treatment` and `/lowdata` on the worker you use. The website and Telegram worker run separately. Use fictional data only.
 
+### Website and Telegram screenshots
+
+<p align="center">
+  <img src="docs/assets/website-bengali.png" alt="Foshol Khata homepage with a mustard field, an English language switch and a Telegram button" width="820" /><br />
+  <em>Farmers can open the diary in Telegram from the Bengali homepage or switch the website to English.</em>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/assets/telegram-welcome.jpeg" alt="Telegram welcome screen listing diary features, the help command and the Start Bot button" width="275" /><br />
+      <em>The welcome screen explains what the bot can do. Tap Start Bot to choose a language.</em>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/assets/telegram-voice.jpeg" alt="Bengali voice notes with a transcript and buttons to confirm or record again" width="275" /><br />
+      <em>Farmers can check what the bot heard in Bengali and confirm it or speak again.</em>
+    </td>
+  </tr>
+</table>
+
 ## The problem
 
 A general crop bulletin cannot tell a farmer which field was sprayed, when it was done, or whether that particular field recovered. After a storm, the same farmer may also need a dated account of damage on each plot. A long form is awkward to complete while working in the field.
