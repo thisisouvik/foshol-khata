@@ -4,6 +4,7 @@ import csv
 import hashlib
 import json
 import logging
+import re
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -29,8 +30,12 @@ def crop_group(name):
 
 
 def price(value):
+    # Decimal accepts underscores and exponents. Reject those and fractional
+    # paise before arithmetic can round them into an apparently valid amount.
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]{1,2}0*)?", str(value)):
+        raise ValueError("Unexpected price format")
     amount = Decimal(str(value))
-    if not amount.is_finite() or not 0 < amount <= 1_000_000 or amount * 100 != int(amount * 100):
+    if not 0 < amount <= 1_000_000:
         raise ValueError("Unexpected price")
     return int(amount * 100)
 
@@ -151,7 +156,12 @@ class Markets:
                 log.warning("Government price feed unavailable (%s)", type(exc).__name__)
         if monotonic() < self.next_backup:
             return "cached"
-        count = self.ingest(rozbhav.fetch(), provider="rozbhav", fresh_only=True)
+        try:
+            backup = rozbhav.fetch()
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            log.warning("Backup price feed unavailable (%s)", type(exc).__name__)
+            return "cached"
+        count = self.ingest(backup, provider="rozbhav", fresh_only=True)
         if count:
             self.next_backup = monotonic() + 6 * 3600
             return "rozbhav"
@@ -291,6 +301,10 @@ class Markets:
             + "\n"
             + describe(q, self.previous(q), t)
             + "\n/market off"
+            + t(
+                "\nআজ বাজারে যাওয়ার আগে স্থানীয় দর মিলিয়ে নিন।",
+                "\nConfirm the local price before travelling to market today.",
+            )
         )
         with self.sessions.begin() as db:
             current = db.scalar(
@@ -299,7 +313,11 @@ class Markets:
                 .order_by(MarketPrice.day.desc())
                 .limit(1)
             )
-            if not current or (current.day, current.modal) != (q.day, q.modal):
+            # A correction can change the range or source without moving the modal price.
+            if not current or any(
+                getattr(current, field) != getattr(q, field)
+                for field in ("day", "low", "modal", "high", "provider")
+            ):
                 return None
             changed = db.execute(
                 update(PriceWatch)

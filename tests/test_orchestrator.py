@@ -17,6 +17,8 @@ def choose(diary: DiaryOrchestrator, farmer: str, reply: Reply, label: str) -> R
 
 
 def test_english_and_language_switch(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(memory, "recall", lambda farmer, cue: calls.append(farmer) or "")
     engine = operational_engine(f"sqlite:///{(tmp_path / 'english.db').as_posix()}")
     Base.metadata.create_all(engine)
     store = OperationalStore(engine, "fake-identity-secret-for-local-tests")
@@ -39,7 +41,9 @@ def test_english_and_language_switch(tmp_path, monkeypatch):
         consent = tap(first, "English")
         assert "/work" in consent.text and "What should I check today?" in consent.text
         assert "Geniffy" in consent.text
+        assert not calls
         assert "village" in tap(consent, "Yes, I agree").text
+        assert calls == [store.find_farmer("telegram", user)]
         say("Gosaba")
         assert "জমি" in tap(say("/language"), "বাংলা").text
         assert "plot" in tap(say("/language"), "English").text
@@ -74,6 +78,7 @@ def fill_plot(diary: DiaryOrchestrator, farmer: str) -> Reply:
 
 
 def test_diary_consent_confirmation_correction_and_forgetting(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.memory.recall", lambda *_: "")
     engine = operational_engine(f"sqlite:///{(tmp_path / 'bot.db').as_posix()}")
     Base.metadata.create_all(engine)
     store = OperationalStore(engine, "fake-identity-secret-for-local-tests")

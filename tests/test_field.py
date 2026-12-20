@@ -29,6 +29,7 @@ def test_report_routing(text, mode):
 
 @pytest.fixture
 def field(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.memory.recall", lambda *_: "")
     engine = operational_engine(f"sqlite:///{(tmp_path / 'field.db').as_posix()}")
     Base.metadata.create_all(engine)
     store = OperationalStore(engine, "test-identity-secret-for-field-turns")
@@ -58,6 +59,144 @@ def field(tmp_path, monkeypatch):
         yield send, tap, plots, work
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("status", "day", "expected"),
+    [
+        ("Planned", "02/01/2027", "02/01/2027"),
+        ("Planned", "Today", "today"),
+        ("Completed", "Today", "tomorrow"),
+        ("Completed", "Yesterday", "today"),
+    ],
+)
+def test_work_confirmation_has_one_timed_step(field, status, day, expected):
+    send, tap, plots, work = field
+    plots.pop()
+    tap(send("/language"), "English")
+    when = tap(send("/work Private task"), status)
+    preview = send(day) if "/" in day else tap(when, day)
+    assert not preview.next_step and not work
+    saved = tap(preview, "Confirm")
+    assert len(work) == 1 and saved.text.count("Next step · ") == 1
+    assert saved.text.endswith(saved.next_step) and expected in saved.next_step
+    assert "Private task" not in saved.next_step and "No reminder scheduled." in saved.text
+    assert "check-ins" not in saved.next_step
+
+
+def test_step_prioritizes_worsening_even_with_missing_crop_details(field):
+    send, tap, plots, work = field
+    plots[:] = [memory.Plot("a", "Nadia", "North", "Rice", None)]
+    tap(send("/language"), "English")
+    assert "planting date" in send("/today").next_step
+    work.append(
+        memory.Work(
+            "w", "a", "Check bund", "2026-12-11", True, outcome="worse", reported_on="2026-12-13"
+        )
+    )
+    reply = send("/today")
+    assert "agriculture office" in reply.next_step and "today" in reply.next_step
+    assert "planting date" not in reply.text and "IRRI" not in reply.text
+
+
+def test_bengali_advice_and_read_only_views(field):
+    send, _, plots, work = field
+    plots.pop()
+    for command in ("/diary", "/history", "/today"):
+        reply = send(command)
+        assert reply.text.count("পরের ধাপ · ") == 1
+        assert reply.text.endswith(reply.next_step)
+        assert "আজ" in reply.next_step or "এখন" in reply.next_step
+    assert not work
+    query = send("আজ কী দেখব?")
+    assert query.next_step.startswith("2026-12-13") and query.text.endswith(query.next_step)
+    assert not send("/work").next_step
+    assert not send("/cancel").next_step
+    assert not send("/forget").next_step
+
+
+def test_low_data_details_are_the_same_result_without_a_second_request(field, monkeypatch):
+    send, tap, plots, work = field
+    plots.pop()
+    work.extend(
+        [
+            memory.Work("1", "a", "Check the bund", "2026-12-14", False),
+            memory.Work("2", "a", "Previous work", "2026-12-11", True),
+        ]
+    )
+    calls = []
+    monkeypatch.setattr(
+        orchestrator,
+        "get_settings",
+        lambda: SimpleNamespace(demo_mode=False, groq_api_key="fake", groq_advice_model="test"),
+    )
+    monkeypatch.setattr(weather.Weather, "get", lambda *_: True)
+    monkeypatch.setattr(weather.Weather, "saved_point", lambda *_: (22.2, 88.8))
+
+    def forecast(point, day):
+        calls.append("forecast")
+        return weather.Outlook(day, 85, 21)
+
+    def rank(*args):
+        calls.append("rank")
+        return "observe_water"
+
+    monkeypatch.setattr(weather, "forecast", forecast)
+    monkeypatch.setattr(today, "rank", rank)
+    tap(send("/language"), "English")
+    assert "/lowdata" in send("/help").text
+    assert "Low data is on" in send("/lowdata").text
+    short = send("/today")
+    assert [b.label for b in short.buttons] == ["Show details"]
+    assert "Check the bund" in short.text and "85%" in short.text
+    assert "Previous work" not in short.text and "Groq" not in short.text
+    full = tap(short, "Show details")
+    assert full.next_step == short.next_step
+    assert "Previous work" in full.text and "Groq" in full.text
+    assert len(short.text.encode()) < len(full.text.encode())
+    assert calls == ["forecast"]
+    assert "expired" in tap(short, "Show details").text
+    review = tap(full, "Review once")
+    assert "AI selection" in review.text and "IRRI" in review.text
+    assert calls == ["forecast", "forecast", "rank"]
+    assert "Low data is off" in send("/lowdata off").text
+    assert "Previous work" in send("/today").text
+
+
+def test_low_data_expires_and_preserves_urgent_replies(field, monkeypatch):
+    send, tap, plots, work = field
+    plots.pop()
+    assert "কম ডেটা চালু" in send("/lowdata চালু").text
+    short = send("/today")
+    assert "IRRI" in short.text and "https://" not in short.text
+    full = tap(short, "বিস্তারিত")
+    assert "https://" in full.text and full.next_step == short.next_step
+    old = send("/today")
+    monkeypatch.setattr(orchestrator, "_today", lambda: date(2026, 12, 14))
+    assert "expired" in tap(old, "বিস্তারিত").text
+    old = send("/today")
+    work.append(
+        memory.Work(
+            "w", "a", "জমির অবস্থা", "2026-12-12", True, outcome="worse", reported_on="2026-12-13"
+        )
+    )
+    referral = send("/today")
+    assert "জমির অবস্থা" in referral.text and "কৃষি দপ্তর" in referral.next_step
+    assert not any("বিস্তারিত" in b.label for b in referral.buttons)
+    assert "expired" in tap(old, "বিস্তারিত").text
+    assert "কম ডেটা বন্ধ" in send("/lowdata বন্ধ").text
+
+
+def test_low_data_switch_does_not_commit_a_pending_task(field):
+    send, tap, plots, work = field
+    plots.pop()
+    tap(send("/language"), "English")
+    preview = tap(tap(send("/work Inspect field"), "Completed"), "Today")
+    assert "Inspect field" in preview.text
+    send("/lowdata")
+    assert not work
+    assert "Saved" in tap(preview, "Confirm").text
+    assert len(work) == 1 and "expired" in tap(preview, "Confirm").text
 
 
 def test_today_private_ranking(field, monkeypatch):
@@ -97,6 +236,8 @@ def test_today_private_ranking(field, monkeypatch):
     assert "south" not in brief.text and "Last season" not in brief.text and not calls
     answer = tap(brief, "Review once")
     assert "AI selection" in answer.text and "IRRI" in answer.text
+    assert answer.next_step.startswith("Today, ") and answer.text.endswith(answer.next_step)
+    assert "this evening" in brief.next_step and "Review tomorrow" in brief.next_step
     assert len(calls) == 1
     payload = json.dumps(calls[0])
     assert not any(

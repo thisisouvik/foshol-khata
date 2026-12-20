@@ -4,7 +4,7 @@ import json
 from hmac import compare_digest
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from sqlalchemy import select, update
 
 from app import memory
@@ -17,18 +17,29 @@ from app.scheduler.followups import ACTIVE, FollowUps, daytime, has_attempts_lef
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 
-def require_admin(
-    response: Response,
+async def require_admin(
+    request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
     x_admin_token: Annotated[str | None, Header()] = None,
 ) -> Settings:
-    response.headers["Cache-Control"] = "private, no-store"
     if not settings.demo_mode:
         raise HTTPException(404)
+    peer = request.client.host if request.client else "unknown"
+    attempts = request.app.state.invalid_tokens
+    retry = attempts.take(peer, consume=False)
+    if retry:
+        raise HTTPException(429, headers={"Retry-After": str(retry)})
     if not settings.admin_token or not compare_digest(
         (x_admin_token or "").encode(), settings.admin_token.encode()
     ):
+        retry = attempts.take(peer)
+        if retry:
+            raise HTTPException(429, headers={"Retry-After": str(retry)})
         raise HTTPException(401)
+    if request.scope["path"].startswith("/admin/demo/"):
+        retry = request.app.state.controls.take("inspector")
+        if retry:
+            raise HTTPException(429, headers={"Retry-After": str(retry)})
     return settings
 
 
@@ -90,12 +101,26 @@ def get_farmer_memories(farmer_id: str, store: Store):
             }
         )
         for w in memory.list_work(farmer_id, p.plot_id):
+            prefix = "" if w.matches(p) else "Archived · "
+            if obs := w.observation:
+                rows.append(
+                    {
+                        "day": obs.observed_on,
+                        "kind": prefix + "Symptom",
+                        "title": p.name,
+                        "content": f"{obs.crop} · {w.note}",
+                        "source": "work:" + w.event_id,
+                    }
+                )
+                if not obs.treatment:
+                    continue
             rows.append(
                 {
                     "day": w.day,
-                    "kind": "Completed" if w.done else "Planned",
+                    "kind": prefix
+                    + ("Reported treatment" if obs else "Completed" if w.done else "Planned"),
                     "title": p.name,
-                    "content": w.note,
+                    "content": obs.treatment if obs else w.note,
                     "source": "work:" + w.event_id,
                 }
             )
@@ -103,7 +128,7 @@ def get_farmer_memories(farmer_id: str, store: Store):
                 rows.append(
                     {
                         "day": w.reported_on,
-                        "kind": "Outcome",
+                        "kind": prefix + "Outcome",
                         "title": p.name,
                         "content": w.outcome,
                         "source": "work:" + w.event_id,

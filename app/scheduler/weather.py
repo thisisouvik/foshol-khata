@@ -58,7 +58,17 @@ def forecast(point: Point, day: date) -> Outlook:
             or units["precipitation_probability_max"] != "%"
         ):
             raise ValueError("Unexpected forecast units")
-        index = daily["time"].index(day.isoformat())
+        dates = daily["time"]
+        if (
+            not isinstance(dates, list)
+            or dates.count(day.isoformat()) != 1
+            or any(
+                not isinstance(daily[key], list) or len(daily[key]) != len(dates)
+                for key in ("precipitation_probability_max", "precipitation_sum")
+            )
+        ):
+            raise ValueError("Ambiguous forecast dates or values")
+        index = dates.index(day.isoformat())
         chance = daily["precipitation_probability_max"][index]
         mm = daily["precipitation_sum"][index]
         if (
@@ -70,11 +80,12 @@ def forecast(point: Point, day: date) -> Outlook:
         ):
             raise ValueError("Incomplete forecast")
         return Outlook(day, chance, mm)
-    except (IndexError, KeyError, TypeError, AttributeError) as exc:
+    except (IndexError, KeyError, TypeError, AttributeError, OverflowError) as exc:
         raise ValueError("Missing forecast") from exc
 
 
 def message(plot: memory.Plot, records: list[memory.Work], rain: Outlook, english: bool) -> str:
+    records = [w for w in records if w.matches(plot)]
     day = rain.day.strftime("%d/%m/%Y")
     plan = next((w for w in records if not w.done and w.day == rain.day.isoformat()), None)
     lines = [
@@ -90,6 +101,11 @@ def message(plot: memory.Plot, records: list[memory.Work], rain: Outlook, englis
         lines.append(("Last completed" if english else "শেষ কাজ") + f" · {last.day} · {last.note}")
     elif not plan and plot.sowing_date:
         lines.append(("Planted · " if english else "রোপণ · ") + plot.sowing_date)
+    lines.append(
+        "Area forecast only · https://open-meteo.com/ · /weather"
+        if english
+        else "এলাকার পূর্বাভাস মাত্র · https://open-meteo.com/ · /weather"
+    )
     if rain.wet:
         if plan:
             lines.append(
@@ -103,17 +119,6 @@ def message(plot: memory.Plot, records: list[memory.Work], rain: Outlook, englis
                 if english
                 else "আগামীকাল কাজ শুরুর আগে এলাকার পরিস্থিতি দেখে নিন।"
             )
-    lines.append(
-        "Area forecast only · https://open-meteo.com/ · /weather"
-        if english
-        else "এলাকার পূর্বাভাস মাত্র · https://open-meteo.com/ · /weather"
-    )
-    if rain.wet:
-        lines.append(
-            "Choose this plot in /today for a next step."
-            if english
-            else "আজকের পরামর্শের জন্য /today থেকে এই জমি বাছুন।"
-        )
     return "\n".join(lines)
 
 

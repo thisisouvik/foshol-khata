@@ -67,8 +67,11 @@ def test_isolation(demo):
             assert response.status_code == 200
             assert "Field " + user in response.text and "Field " + other not in response.text
         trace = client.get(base + "trace").json()["traces"][0]
-        assert trace["ms"] >= 0 and trace["stages"][0]["name"] == "Field guide"
-        assert trace["sources"][0].startswith("https://") and "water check" not in str(trace)
+        stages = [s["name"] for s in trace["stages"]]
+        assert trace["ms"] >= 0 and stages.index("Geniffy briefing") < stages.index("Field guide")
+        assert any(s.startswith("https://") for s in trace["sources"]) and "water check" not in str(
+            trace
+        )
     assert client.get(f"/admin/farmers/{c}/memories").status_code == 404
     assert client.post(f"/admin/demo/reset?farmer_id={c}&confirm={c}").status_code == 404
     settings.demo_mode = False
@@ -104,3 +107,54 @@ def test_target_controls(demo, monkeypatch):
     forget.assert_called_with(a)
     assert store.find_farmer("telegram", "111") is None
     assert store.find_farmer("telegram", "222") == b and queue.get("222")
+
+
+def test_treatment_timeline(demo, monkeypatch):
+    client, _, _, farmer, other, _ = demo
+    work = memory.Work(
+        "w",
+        "111",
+        "Leaf spots",
+        "2026-11-08",
+        True,
+        outcome="better",
+        reported_on="2026-11-18",
+        observation=memory.Observation("2026-11-06", "Rice", "Followed expert advice", 10),
+    )
+    monkeypatch.setattr(
+        memory, "list_work", lambda fid, pid: [work] if fid == farmer and pid == "111" else []
+    )
+    rows = client.get(f"/admin/farmers/{farmer}/memories").json()["memories"]
+    assert [(r["kind"], r["day"]) for r in rows if r["source"] == "work:w"] == [
+        ("Outcome", "2026-11-18"),
+        ("Reported treatment", "2026-11-08"),
+        ("Symptom", "2026-11-06"),
+    ]
+    assert "Leaf spots" not in client.get(f"/admin/farmers/{other}/memories").text
+
+
+def test_archived_work_and_plot_edit_trace(demo, monkeypatch):
+    client, store, _, a, *_ = demo
+    diary = DiaryOrchestrator(store)
+    plots = memory.list_plots(a)
+    monkeypatch.setattr(memory, "list_plots", lambda key: plots)
+    monkeypatch.setattr(memory, "save_plot", lambda key, p: plots.__setitem__(0, p))
+    monkeypatch.setattr(
+        memory, "list_work", lambda *_: [memory.Work("e", "111", "old task", "2026-11-20", False)]
+    )
+
+    def tap(reply, label):
+        return diary.handle(
+            "111", callback=next(b.callback for b in reply.buttons if b.label == label)
+        )
+
+    tap(tap(diary.handle("111", text="/diary"), "Edit · Field 111"), "Crop")
+    tap(diary.handle("111", text="Potato"), "Yes, save to diary")
+    base = f"/admin/farmers/{a}/"
+    trace = client.get(base + "trace").json()["traces"][0]
+    assert "Plot source updated without a learned match" in trace["flags"]
+    assert "Field 111" not in str(trace) and "Potato" not in str(trace)
+    assert any(
+        row["kind"] == "Archived · Planned"
+        for row in client.get(base + "memories").json()["memories"]
+    )

@@ -166,3 +166,35 @@ def test_briefing_uses_scoped_context_if_provider_has_disabled_it(monkeypatch) -
         lambda: httpx.Client(transport=httpx.MockTransport(handle)),
     )
     assert memory.recall("one", "paddy") == "Paddy on the north plot"
+
+
+def test_correction_targets_only_confirmed_source(monkeypatch):
+    old = memory.Plot("p", "Demo", "North", "Rice", "2026-01-01", source_id="source")
+    new = memory.Plot("p", "Demo", "North", "Potato", "2026-01-01", season="next")
+    applied = []
+    saved = []
+
+    def entry(number, source, plot):
+        ref = SimpleNamespace(id=source, labels={**memory.PLOT_SOURCE_LABEL, "plot_id": plot})
+        return SimpleNamespace(id=number, source=ref, status="current")
+
+    def listing(*, labels):
+        assert labels == {**memory.PLOT_SOURCE_LABEL, "plot_id": "p"}
+        return [entry(1, "source", "p"), entry(2, "other", "p"), entry(3, "source", "q")]
+
+    client = SimpleNamespace(memories=SimpleNamespace(iter=listing))
+    monkeypatch.setattr(memory, "_client", lambda operation, space: nullcontext(client))
+    monkeypatch.setattr(memory, "save_plot", lambda farmer, plot: saved.append((farmer, plot)))
+    monkeypatch.setattr(memory, "correct", lambda *args: applied.append(args))
+    assert memory.correct_plot("farmer", old, new)
+    assert saved == [("farmer", new)]
+    assert len(applied) == 1 and applied[0][:2] == ("farmer", "1") and "Potato" in applied[0][2]
+
+    def fail(*args):
+        raise memory.MemoryProviderError("correction")
+
+    monkeypatch.setattr(memory, "correct", fail)
+    assert not memory.correct_plot("farmer", old, new)
+    assert len(saved) == 2
+    with pytest.raises(ValueError):
+        memory.save_work("farmer", new, memory.Work("w", "p", "old", "2026-01-02", True))

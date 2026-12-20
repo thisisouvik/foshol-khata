@@ -20,6 +20,7 @@ from app.scheduler.drills import Drills
 
 @pytest.fixture
 def demo(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.memory.recall", lambda *_: "")
     url = f"sqlite:///{(tmp_path / 'drills.db').as_posix()}"
     secret = "synthetic-diary-testing-identity-secret"
     engine = operational_engine(url)

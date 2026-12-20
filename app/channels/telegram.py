@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import io
 import logging
+from datetime import date
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
@@ -26,12 +27,14 @@ from cryptography.fernet import InvalidToken
 from httpx import HTTPError
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.advice import guide
 from app.config import get_settings
 from app.db.store import OperationalStore
 from app.memory import DiaryMemoryError
 from app.orchestrator import DiaryOrchestrator, Reply
+from app.rate_limit import MinuteLimit
 from app.scheduler import drills, markets
-from app.scheduler.followups import FollowUps, local
+from app.scheduler.followups import DAY, FollowUps, local, morning
 from app.scheduler.warnings import Warnings
 from app.scheduler.weather import Weather
 from app.speech import audio
@@ -50,10 +53,14 @@ COMMANDS = [
     BotCommand(command="diary", description="আমার খাতা দেখুন বা সংশোধন করুন · View or edit diary"),
     BotCommand(command="ask", description="ধান ও আলুর জমিতে জল · Rice and potato water checks"),
     BotCommand(command="work", description="কাজ লিখুন · Log work or a plan"),
+    BotCommand(
+        command="treatment", description="লক্ষণ ও ব্যবস্থা লিখুন · Symptoms and treatment follow-up"
+    ),
     BotCommand(command="history", description="কাজের হিসাব · Check work and open plans"),
     BotCommand(command="drill", description="মহড়া · SIMULATED cyclone practice"),
     BotCommand(command="reminders", description="কাজের পরে খোঁজ নিন · Manage check-ins"),
     BotCommand(command="voice", description="বাংলায় কথা বলুন · Enable Bengali voice"),
+    BotCommand(command="lowdata", description="কম ডেটা · Short replies and audio on request"),
     BotCommand(command="text", description="ভয়েস বন্ধ করুন · Text only"),
     BotCommand(command="language", description="ভাষা বদলান · Change language"),
     BotCommand(command="cancel", description="বর্তমান কাজ বাতিল করুন · Cancel"),
@@ -84,8 +91,12 @@ async def send_reply(message: Message, reply: Reply, *, voice: bool = False) -> 
         and "SIMULATED" not in reply.text
     ):
         try:
-            data = await asyncio.to_thread(audio.speak, spoken_reply(reply.text))
-            short = len(reply.text) <= 100 and reply.text.count("\n") <= 1
+            data = await asyncio.to_thread(
+                audio.speak, spoken_reply(reply.text, step=reply.next_step)
+            )
+            short = reply.audio_requested or (
+                len(reply.text) <= 100 and reply.text.count("\n") <= 1
+            )
             await message.answer_voice(
                 BufferedInputFile(data, filename="reply.ogg"),
                 caption=reply.text if short else "ফসল খাতা · বিস্তারিত নিচে দেখুন।",
@@ -102,6 +113,23 @@ async def send_reply(message: Message, reply: Reply, *, voice: bool = False) -> 
 
 def diary_router(diary: DiaryOrchestrator) -> Router:
     router = Router(name="diary")
+    messages, voices, notices = MinuteLimit(40), MinuteLimit(8), MinuteLimit(1)
+
+    async def throttle(handler, event, data):
+        sender = event.from_user
+        if sender is None:
+            return
+        key = str(sender.id)
+        retry = messages.take(key)
+        if not retry and isinstance(event, Message) and event.voice:
+            retry = voices.take(key)
+        if not retry:
+            return await handler(event, data)
+        if not notices.take(key):
+            await event.answer(f"{retry} সেকেন্ড পরে আবার চেষ্টা করুন। Try again in {retry}s.")
+
+    router.message.middleware(throttle)
+    router.callback_query.middleware(throttle)
 
     @router.message(F.chat.type == ChatType.PRIVATE, F.from_user, F.text)
     async def text_message(message: Message) -> None:
@@ -111,7 +139,7 @@ def diary_router(diary: DiaryOrchestrator) -> Router:
             str(message.from_user.id),
             text=message.text,
         )
-        voice = await asyncio.to_thread(diary.voice_enabled, str(message.from_user.id))
+        voice = await asyncio.to_thread(diary.voice_enabled, str(message.from_user.id), reply=reply)
         await send_reply(message, reply, voice=voice)
 
     @router.message(F.chat.type == ChatType.PRIVATE, F.from_user, F.location)
@@ -153,7 +181,8 @@ def diary_router(diary: DiaryOrchestrator) -> Router:
             await message.answer("কথাটি বুঝতে পারিনি। আবার বলুন বা লিখুন।")
             return
         reply = await asyncio.to_thread(diary.hear, user, transcript.text, transcript.uncertain)
-        await send_reply(message, reply, voice=True)
+        voice = await asyncio.to_thread(diary.voice_enabled, user, reply=reply)
+        await send_reply(message, reply, voice=voice)
 
     @router.message(F.chat.type == ChatType.PRIVATE)
     async def unsupported_message(message: Message) -> None:
@@ -172,7 +201,7 @@ def diary_router(diary: DiaryOrchestrator) -> Router:
             str(query.from_user.id),
             callback=query.data,
         )
-        voice = await asyncio.to_thread(diary.voice_enabled, str(query.from_user.id))
+        voice = await asyncio.to_thread(diary.voice_enabled, str(query.from_user.id), reply=reply)
         await send_reply(query.message, reply, voice=voice)
 
     @router.error()
@@ -201,6 +230,16 @@ async def deliver_due(bot: Bot, queue: FollowUps, lock: asyncio.Lock) -> None:
             else:
                 title = "শেষবার মনে করিয়ে দিচ্ছি" if job.attempts else "জমির খবর"
                 question = "কাজের পরে কী পরিবর্তন হয়েছে?" if work.done else "কাজটি করেছেন?"
+            detail = f"{work.day} · {work.note}"
+            if obs := work.observation:
+                detail = guide.line(work, lambda bn, en, lang=english: en if lang else bn)
+                question = "How have the symptoms changed?" if english else "লক্ষণ এখন কেমন?"
+                if queue.clock() < morning(date.fromisoformat(work.day) + obs.review_days * DAY):
+                    title = (
+                        "SIMULATED · Early demo check-in"
+                        if english
+                        else "SIMULATED · ডেমোর জন্য আগাম খোঁজ"
+                    )
             revisit = job.state == "revisit"
             if revisit:
                 title = "Follow-up you requested" if english else "আপনার অনুরোধে আবার খোঁজ নিচ্ছি"
@@ -232,7 +271,8 @@ async def deliver_due(bot: Bot, queue: FollowUps, lock: asyncio.Lock) -> None:
                 if recipient is not None:
                     await bot.send_message(
                         chat_id=recipient,
-                        text=f"🌱 {title}\n{plot.name} · {plot.crop}\n{work.day} · {work.note}\n\n{question}\n/reminders",
+                        text=f"🌱 {title}\n{plot.name} · {plot.crop}\n{detail}\n/reminders\n\n{question}\n"
+                        + ("Tap Report back today." if english else "আজ খবর দিন বোতাম চাপুন।"),
                         reply_markup=markup,
                         link_preview_options=LinkPreviewOptions(is_disabled=True),
                         request_timeout=10,

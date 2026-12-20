@@ -1,7 +1,6 @@
 """Bounded, in-memory Ogg Opus processing for private Telegram chats."""
 
 import io
-import math
 import re
 import subprocess
 import wave
@@ -110,9 +109,14 @@ def transcribe(data: bytes, key: str) -> Transcript:
         segments = result.get("segments") or []
         uncertain = not segments
         for segment in segments:
-            score = float(segment.get("avg_logprob", -10))
-            silence = float(segment.get("no_speech_prob", 1))
-            if not math.isfinite(score + silence) or score < -0.65 or silence > 0.4:
+            score = segment.get("avg_logprob")
+            silence = segment.get("no_speech_prob")
+            if (
+                type(score) not in (int, float)
+                or type(silence) not in (int, float)
+                or not -0.65 <= score <= 0
+                or not 0 <= silence <= 0.4
+            ):
                 uncertain = True
         if not 1 <= len(text) <= 220 or not re.search("[ঀ-৿0-9]", text):
             raise SpeechError("No Bengali transcript")

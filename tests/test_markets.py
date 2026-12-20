@@ -94,7 +94,8 @@ def row(**changes):
 
 
 @pytest.fixture
-def farm(tmp_path):
+def farm(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.memory.recall", lambda *_: "")
     engine = operational_engine(f"sqlite:///{(tmp_path / 'market.db').as_posix()}")
     Base.metadata.create_all(engine)
     store = OperationalStore(engine, "local-market-test-identity-secret")
@@ -286,6 +287,7 @@ def test_bengali_market_flow(farm, monkeypatch):
     f.tick()
     alert = f.bot.send_message.await_args.kwargs["text"]
     assert "দর লক্ষ্যে পৌঁছেছে · ₹১,৯৫০" in alert
+    assert alert.endswith("আজ বাজারে যাওয়ার আগে স্থানীয় দর মিলিয়ে নিন।")
     assert "কল্যাণী এপিএমসি · নদিয়া" in alert and "₹২,০০০.৫০" in alert
     f.tap(f.send("/language"), "English")
     assert "Target · ₹1,950 · Kalyani APMC · Potato · Jyoti · FAQ" in f.send("/market").text
@@ -304,3 +306,78 @@ def test_bengali_market_flow(farm, monkeypatch):
 def test_market_label(source, expected):
     assert markets.label(source, lambda bn, en: bn) == expected
     assert markets.label(source, lambda bn, en: en) == source
+
+
+@pytest.mark.parametrize("value", ["1_900", "2000.00000000000000000000000000001", "1e-9999999"])
+def test_malformed_price_does_not_create_a_quote(farm, value):
+    assert farm.queue.ingest([row(min_price=value)]) == 0
+    assert not farm.queue.latest()
+
+
+def test_feed_outages_keep_only_fresh_cache(farm, monkeypatch):
+    def offline(*args):
+        raise httpx.ReadTimeout("offline")
+
+    farm.queue.ingest([row()])
+    monkeypatch.setattr(markets, "fetch", offline)
+    monkeypatch.setattr(rozbhav, "fetch", offline)
+    assert farm.queue.refresh("fake") == "cached"
+    assert len(farm.queue.latest()) == 1
+    farm.now += timedelta(days=2)
+    assert farm.queue.refresh("fake") == "cached"
+    assert not farm.queue.latest()
+
+
+def test_changed_range_before_delivery(farm):
+    farm.queue.ingest([row()])
+    quote = next(iter(farm.queue.latest().values()))
+    farm.queue.enable(farm.farmer, farm.user, quote.series, quote.modal)
+    pending = farm.queue.pending()[0]
+    farm.queue.ingest([row(max_price="2200")])
+    assert farm.queue.claim(*pending) is None
+    farm.tick()
+    assert "₹2,200" in farm.bot.send_message.await_args.kwargs["text"]
+    assert farm.queue.claim(*pending) is None
+
+
+@pytest.mark.parametrize("remaining", [0, 1])
+def test_market_page_disappears_at_midnight(farm, remaining):
+    farm.now = datetime(2026, 12, 16, 18, 29)
+    farm.queue.ingest([row(market=str(i), arrival_date="15/12/2026") for i in range(6)])
+    page = farm.tap(farm.send("/market"), "Potato")
+    if remaining:
+        farm.queue.ingest([row(market="Kalyani")])
+    farm.now += timedelta(minutes=1)
+    stale = farm.tap(page, "Next")
+    assert "expired" in stale.text
+    menu = farm.tap(stale, "Market prices")
+    assert bool(menu.buttons) == bool(remaining)
+
+
+@pytest.mark.parametrize("limit", ["১", "১০০০০০০"])
+def test_bengali_target_retry_and_cancel(farm, limit):
+    farm.store.set_language(farm.farmer, "bn")
+    farm.restart()
+    farm.queue.ingest([row()])
+    farm.tap(farm.tap(farm.send("/market"), "আলু"), "১ ·")
+    for invalid in ("০", "১০০০০০১", "-১", "১.৫", "₹২০০০", "৯" * 100):
+        assert "পূর্ণ টাকা" in farm.send(invalid).text
+        assert farm.queue.get(farm.farmer) is None
+    preview = farm.send(limit)
+    assert "বা বেশি হলে" in preview.text
+    farm.send("/market বন্ধ")
+    assert "expired" in farm.tap(preview, "চালু করুন").text
+    assert farm.queue.get(farm.farmer) is None
+
+
+@pytest.mark.parametrize(
+    ("hour", "minute", "expected"), [(2, 29, 0), (2, 30, 1), (14, 29, 1), (14, 30, 0)]
+)
+def test_alert_window_ist(farm, hour, minute, expected):
+    farm.now = datetime(2026, 12, 16, hour, minute)
+    farm.queue.ingest([row()])
+    quote = next(iter(farm.queue.latest().values()))
+    farm.queue.enable(farm.farmer, farm.user, quote.series, quote.modal)
+    farm.tick()
+    farm.tick()
+    assert farm.bot.send_message.await_count == expected

@@ -55,7 +55,14 @@ class FollowUps:
         day = max(local(self.clock()).date(), date.fromisoformat(work.day))
         if day == date.max:
             return None
-        due = morning(day + DAY)
+        if obs := work.observation:
+            if not obs.treatment or not obs.review_days:
+                return None
+            due = morning(date.fromisoformat(work.day) + obs.review_days * DAY)
+            if due <= self.clock():
+                return None
+        else:
+            due = morning(day + DAY)
         with self.sessions.begin() as db:
             if work.plan_id:
                 db.execute(
@@ -134,6 +141,9 @@ class FollowUps:
             return None
         records = memory.list_work(job.farmer_id, job.plot_id)
         work = next((w for w in records if w.event_id == job.event_id), None)
+        if work and not work.matches(plot):
+            self.finish(job, "superseded")
+            return None
         if (
             job.state == "revisit"
             and work

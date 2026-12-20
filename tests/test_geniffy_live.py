@@ -40,3 +40,34 @@ def test_geniffy_disposable_round_trip() -> None:
     finally:
         memory.forget(farmer_id)
     assert memory.search(farmer_id, plot) == []
+
+
+@pytest.mark.skipif(os.environ.get("RUN_GENIFFY_LIVE") != "1", reason="Disposable plot correction")
+def test_confirmed_plot_correction():
+    farmer = str(uuid4())
+    name = "DemoNorth"
+    plot = memory.Plot(uuid4().hex, "Demo Village", name, "Rice", "2026-10-01")
+    try:
+        memory.wait_for_learning(farmer, memory.save_plot(farmer, plot))
+        (original,) = memory.list_plots(farmer)
+        updated = memory.Plot(
+            plot.plot_id, plot.village, name, "Potato", plot.sowing_date, season=uuid4().hex
+        )
+        assert memory.correct_plot(farmer, original, updated)
+        (saved,) = memory.list_plots(farmer)
+        assert saved == updated
+        memory.wait_for_learning(farmer, saved.source_id)
+        deadline = monotonic() + 60
+        while monotonic() < deadline:
+            answer = memory.recall(farmer, f"Which crop is on {name}?").casefold()
+            if (
+                ("potato" in answer or "আলু" in answer)
+                and "rice" not in answer
+                and "ধান" not in answer
+            ):
+                break
+            sleep(2)
+        else:
+            pytest.fail("The briefing did not reflect the confirmed crop change")
+    finally:
+        memory.forget(farmer)

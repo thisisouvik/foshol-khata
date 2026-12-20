@@ -14,8 +14,10 @@ from app.scheduler.weather import Outlook
 
 @dataclass(frozen=True)
 class Brief:
-    text: str
+    context: str
+    step: str
     can_rank: bool = False
+    compact: str = ""
 
 
 def rank(signals: dict, choices: list[str], key: str, model: str) -> str | None:
@@ -83,42 +85,82 @@ def recommend(
         (p for p in guide.GUIDE if guide.normalized(plot.crop) in map(guide.normalized, p.crops)),
         None,
     )
-    if not plot.sowing_date or plot.sowing_date > today.isoformat() or not passage:
-        return Brief(
-            heading
-            + "\n"
-            + t(
-                "ধান বা আলুর জমি ও রোপণের তারিখ /diary থেকে যাচাই করুন। অন্য ফসলের জন্য আজ কৃষি বিজ্ঞান কেন্দ্রে যোগাযোগ করুন।",
-                "Check the rice or potato crop and planting date in /diary. For other crops, contact your local KVK today.",
-            )
-        )
     tomorrow = today + timedelta(days=1)
     if rain and rain.day != tomorrow:
         rain = None
-    season = [w for w in records if w.plot_id == plot.plot_id and w.day >= plot.sowing_date]
+    season = [w for w in records if w.matches(plot)]
     outcome = max(
         (w for w in season if w.outcome and w.reported_on <= today.isoformat()),
-        key=lambda w: w.reported_on,
+        key=lambda w: (w.reported_on, w.outcome == "worse", w.day),
         default=None,
     )
     if outcome and outcome.outcome == "worse":
         return Brief(
-            "\n".join(
-                [
-                    heading,
-                    guide.line(outcome, t),
-                    t(
-                        "অবস্থা খারাপ হয়েছে। আজই স্থানীয় কৃষি দপ্তর বা কৃষি বিজ্ঞান কেন্দ্রে যোগাযোগ করুন।",
-                        "You reported worsening conditions. Contact your local agriculture office or KVK today.",
-                    ),
-                ]
-            )
+            heading + "\n" + guide.line(outcome, t),
+            t(
+                "আজই স্থানীয় কৃষি দপ্তর বা কৃষি বিজ্ঞান কেন্দ্রে যোগাযোগ করুন।",
+                "Contact your local agriculture office or KVK today.",
+            ),
+        )
+    if outcome and outcome.observation and outcome.reported_on == today.isoformat():
+        return Brief(
+            heading + "\n" + guide.line(outcome, t), guide.treatment_step(outcome.outcome, t)
+        )
+    if outcome and outcome.outcome == "same" and outcome.previous_outcome == "same":
+        return Brief(
+            heading + "\n" + guide.line(outcome, t),
+            guide.outcome_step(outcome, t),
         )
     done = max(
         (w for w in season if w.done and w.day <= today.isoformat()),
         key=lambda w: w.day,
         default=None,
     )
+    # A later routine task must not hide an unresolved observation.
+    pending = min(
+        (
+            w
+            for w in season
+            if w.done and w.observation and not w.outcome and w.day <= today.isoformat()
+        ),
+        key=lambda w: date.fromisoformat(w.day) + timedelta(days=w.observation.review_days),
+        default=None,
+    )
+    if pending:
+        obs = pending.observation
+        if not obs.treatment:
+            step = t(
+                "আজই স্থানীয় কৃষি দপ্তরে লক্ষণ দেখান।",
+                "Show the symptom to your local agriculture office today.",
+            )
+        elif obs.review_days:
+            review = date.fromisoformat(pending.day) + timedelta(days=obs.review_days)
+            step = (
+                t(
+                    f"{review:%d/%m/%Y} তারিখে একই গাছ আবার দেখুন।",
+                    f"Check the same plants on {review:%d/%m/%Y}.",
+                )
+                if review > today
+                else t(
+                    "আজ একই গাছের লক্ষণ মিলিয়ে দেখুন।", "Compare symptoms on the same plants today."
+                )
+            )
+        else:
+            step = t(
+                "আজ বিশেষজ্ঞের সঙ্গে পরবর্তী পর্যবেক্ষণের তারিখ মিলিয়ে নিন।",
+                "Confirm the next review date with your expert today.",
+            )
+        return Brief(heading + "\n" + guide.line(pending, t), step)
+    if not passage:
+        return Brief(
+            heading,
+            t(
+                "আজ এই ফসল নিয়ে কৃষি বিজ্ঞান কেন্দ্রে জিজ্ঞাসা করুন।",
+                "Ask your local KVK about this crop today.",
+            ),
+        )
+    if not plot.sowing_date or plot.sowing_date > today.isoformat():
+        return Brief(heading, guide.planting_step(t))
     plan = min(
         (w for w in season if not w.done and w.day <= tomorrow.isoformat()),
         key=lambda w: w.day,
@@ -126,19 +168,6 @@ def recommend(
     )
 
     steps = {}
-    if outcome and outcome.outcome == "same" and outcome.previous_outcome == "same":
-        return Brief(
-            "\n".join(
-                [
-                    heading,
-                    guide.line(outcome, t),
-                    t(
-                        "দুবারই পরিবর্তন দেখেননি। আজ স্থানীয় কৃষি দপ্তর বা কৃষি বিজ্ঞান কেন্দ্রে এই দুটি রিপোর্ট দেখান।",
-                        "You reported no change twice. Share both observations with your local agriculture office or KVK today.",
-                    ),
-                ]
-            )
-        )
     if outcome and outcome.outcome == "same" and outcome == done:
         steps["recheck_unchanged"] = t(
             "আগে পরিবর্তন দেখেননি। আজ একই জায়গায় আবার দেখে আগের অবস্থার সঙ্গে মিলিয়ে নিন।",
@@ -147,26 +176,26 @@ def recommend(
     if plan:
         if plan.outcome == "notyet":
             steps["check_unfinished_plan"] = t(
-                "কাজটি বাকি ছিল। শেষ হয়ে থাকলে আজ /history থেকে নিশ্চিত করুন।",
-                "You reported this task unfinished. If it is now done, confirm it in /history today.",
+                "আজ কাজের হিসাবে বাকি কাজটি দেখে নিন।",
+                "Review the unfinished task in Work history today.",
             )
         elif plan.day < today.isoformat():
             steps["check_overdue_plan"] = t(
-                "আজ /history খুলে দেখুন নির্ধারিত কাজটি শেষ হয়েছে কি না।",
-                "Check /history today and confirm whether the overdue task was completed.",
+                "আজ কাজের হিসাবে দেখুন নির্ধারিত কাজটি শেষ হয়েছে কি না।",
+                "Check Work history today for the overdue task.",
             )
         elif plan.day == today.isoformat():
             steps["review_today_plan"] = t(
-                "আজকের কাজটি /history থেকে দেখে নিন।", "Review today’s pending task in /history."
+                "আজকের কাজটি কাজের হিসাবে দেখে নিন।", "Review today’s pending task in /history."
             )
         elif rain and rain.wet:
             steps["review_rain_plan"] = t(
-                "বৃষ্টির সম্ভাবনা আছে। আজ সন্ধ্যায় /history থেকে আগামীকালের পরিকল্পনা দেখে নিন।",
+                "বৃষ্টির সম্ভাবনা আছে। আজ সন্ধ্যায় আগামীকালের পরিকল্পনা দেখে নিন।",
                 "Rain is possible. Review tomorrow’s planned work in /history this evening.",
             )
         else:
             steps["review_tomorrow_plan"] = t(
-                "আজ সন্ধ্যায় /history থেকে আগামীকালের কাজ দেখে নিন।",
+                "আজ সন্ধ্যায় আগামীকালের কাজ দেখে নিন।",
                 "Review tomorrow’s task in /history this evening.",
             )
     if done and not done.outcome and done.day < today.isoformat():
@@ -174,7 +203,9 @@ def recommend(
             "শেষ কাজটির পর কী বদলেছে আজ জমিতে দেখে নিন।",
             "Check the field today for changes since your last completed task.",
         )
-    steps["observe_water"] = t(passage.bn, passage.en)
+    steps["observe_water"] = t(
+        "আজ " + passage.bn, "Today, " + passage.en[0].lower() + passage.en[1:]
+    )
 
     selected = None
     if key and len(steps) > 1:
@@ -200,7 +231,7 @@ def recommend(
             + f" {rain.chance}% · {rain.mm:g} mm · https://open-meteo.com/"
         )
     else:
-        lines.append(t("পূর্বাভাস পাওয়া যায়নি। /weather দেখুন।", "No forecast available. Check /weather."))
+        lines.append(t("পূর্বাভাস পাওয়া যায়নি।", "No forecast available."))
     if action == "observe_water":
         trace.source(passage.url)
         lines.append(f"{passage.publisher} · {passage.url}")
@@ -210,7 +241,25 @@ def recommend(
         lines.append(
             t("AI পাওয়া যায়নি। খাতা অনুযায়ী পরামর্শ", "AI unavailable. Showing the diary recommendation.")
         )
+    # Keep the evidence for the chosen action. Full links and history remain available.
+    compact = [heading]
+    if action == "observe_water":
+        compact.append(passage.publisher)
+    elif action in ("recheck_unchanged", "check_recent_result") and done:
+        compact.append(guide.line(done, t))
+    elif plan:
+        compact.append(guide.line(plan, t))
+    if rain:
+        compact.append(
+            t("আগামীকাল বৃষ্টির সর্বোচ্চ সম্ভাবনা", "Tomorrow’s peak rain chance")
+            + f" · {rain.chance}% · {rain.mm:g} mm"
+        )
     else:
-        lines.append(t("আজকের পরামর্শ", "Today’s next step"))
-    lines.append(steps[action])
-    return Brief("\n".join(lines), len(steps) > 1 and not key)
+        compact.append(t("পূর্বাভাস পাওয়া যায়নি।", "No forecast available."))
+    # Always show the full AI result and its selection or fallback label.
+    return Brief(
+        "\n".join(lines),
+        steps[action],
+        len(steps) > 1 and not key,
+        "" if key else "\n".join(compact),
+    )

@@ -16,6 +16,7 @@ from app.scheduler.followups import morning
 
 @pytest.fixture
 def farm(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.memory.recall", lambda *_: "")
     engine = operational_engine(f"sqlite:///{(tmp_path / 'jobs.db').as_posix()}")
     Base.metadata.create_all(engine)
     store = OperationalStore(engine, "followup-identity-secret-only-for-tests")
@@ -302,6 +303,8 @@ def test_rain_opt_in_and_restart(rain_farm):
     msg = f.bot.send_message.await_args.kwargs
     assert msg["chat_id"] == int(f.user)
     assert all(s in msg["text"] for s in ["North", "65%", "Check bunds", "14/12/2026"])
+    assert msg["text"].endswith("Review tomorrow’s plan tonight in /history.")
+    assert "/today" not in msg["text"]
     assert "65%" in f.tap(f.select(), "Check saved location").text
     f.select()
     f.enable()
@@ -370,3 +373,485 @@ def test_live_forecast_contract(monkeypatch):
     payload["daily"]["precipitation_sum"][1] = None
     with pytest.raises(ValueError):
         weather.forecast(point, date(2026, 12, 14))
+
+
+@pytest.mark.parametrize(
+    "bad", ["/typo", "/unknown@FosholKhatabot", "   ", "x" * 61, "\x00", "\u200b", "North\u202e"]
+)
+def test_unexpected_input_does_not_advance_plot(farm, bad):
+    farm.send("/plot")
+    farm.send(bad)
+    assert "plot" in farm.send("Gosaba").text.lower()
+    farm.send("North")
+    farm.send("Rice")
+    assert "Gosaba" in farm.send("01/03/2024").text
+
+
+def test_low_data_details_are_private_and_session_only(farm):
+    f = farm
+    other = "99887766"
+    second = f.store.get_or_create_farmer("telegram", other)
+    f.store.set_language(second, "en")
+    f.store.grant_consent(second, ConsentScope.MEMORY, language="en", version="test")
+    f.send("/lowdata")
+    short = f.send("/today")
+    token = next(b.callback for b in short.buttons if b.label == "Show details")
+    assert "expired" in f.diary.handle(other, callback=token).text
+    assert "https://" in f.diary.handle(other, text="/today").text
+    assert "112" in f.send("I feel sick").text
+    assert "expired" in f.diary.handle(f.user, callback=token).text
+    short = f.send("/today")
+    f.restart()
+    assert "expired" in f.tap(short, "Show details").text
+    assert "https://" in f.send("/today").text
+
+
+def test_interleaved_farmers_and_memory_retry(farm, monkeypatch):
+    f = farm
+    other = "99887766"
+    second = f.store.get_or_create_farmer("telegram", other)
+    f.store.set_language(second, "en")
+    f.store.grant_consent(second, ConsentScope.MEMORY, language="en", version="test")
+    attempts = []
+    saved = {}
+
+    def save(key, plot):
+        attempts.append((key, plot.plot_id))
+        if len(attempts) == 1:
+            raise memory.MemoryProviderError("save", status=503)
+        saved[key] = plot
+
+    monkeypatch.setattr(memory, "save_plot", save)
+    monkeypatch.setattr(memory, "list_plots", lambda key: [saved[key]] if key in saved else [])
+    for first_text, second_text in zip(
+        ("/plot", "Gosaba", "North", "Rice", "01/03/2024"),
+        ("/plot", "Kalyani", "South", "Potato", "02/03/2024"),
+        strict=True,
+    ):
+        first = f.send(first_text)
+        last = f.diary.handle(other, text=second_text)
+    button = next(b.callback for b in first.buttons if b.label == "Yes, save to diary")
+    assert "expired" in f.diary.handle(other, callback=button).text
+    assert not attempts
+    assert "try again" in f.tap(first, "Yes, save to diary").text
+    assert not saved
+    f.tap(first, "Yes, save to diary")
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    assert "expired" in f.diary.handle(f.user, callback=button).text
+    f.diary.handle(
+        other, callback=next(b.callback for b in last.buttons if b.label == "Yes, save to diary")
+    )
+    assert saved[f.farmer].name == "North" and saved[second].name == "South"
+    f.restart()
+    north = f.send("/diary").text
+    assert "North" in north and "South" not in north
+    south = f.diary.handle(other, text="/diary").text
+    assert "South" in south and "North" not in south
+
+
+@pytest.mark.parametrize(("chance", "mm", "wet"), [(59, 9.99, False), (60, 0, True), (0, 10, True)])
+def test_exact_rain_thresholds(chance, mm, wet):
+    assert weather.Outlook(date(2026, 12, 14), chance, mm).wet is wet
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("time", "2026-12-14"),
+        ("time", ["2026-12-14", "2026-12-14"]),
+        ("precipitation_probability_max", [True]),
+        ("precipitation_sum", [float("nan")]),
+        ("precipitation_sum", [10**400]),
+        ("precipitation_sum", [-1]),
+        ("precipitation_probability_max", [101]),
+        ("precipitation_sum", [1, 2]),
+    ],
+)
+def test_malformed_forecast(monkeypatch, field, value):
+    daily = {
+        "time": ["2026-12-14"],
+        "precipitation_probability_max": [60],
+        "precipitation_sum": [10],
+    }
+    daily[field] = value
+    data = {
+        "utc_offset_seconds": 19800,
+        "daily": daily,
+        "daily_units": {"precipitation_sum": "mm", "precipitation_probability_max": "%"},
+    }
+    monkeypatch.setattr(
+        weather.httpx,
+        "get",
+        lambda *a, **kw: SimpleNamespace(raise_for_status=lambda: None, json=lambda: data),
+    )
+    with pytest.raises(ValueError):
+        weather.forecast((22.2, 88.8), date(2026, 12, 14))
+
+
+def test_concurrent_weather_claims(rain_farm):
+    f = rain_farm
+    f.select()
+    f.enable()
+    q = f.diary.weather
+    f.now = q.get(f.farmer, "p").due_at
+
+    f.calls.clear()  # Exclude the preview requested during setup.
+
+    async def race():
+        lock = asyncio.Lock()
+        await asyncio.gather(*(deliver_weather(f.bot, q, lock) for _ in range(3)))
+
+    asyncio.run(race())
+    f.bot.send_message.assert_awaited_once()
+    assert len(f.calls) == 1
+
+
+def test_concurrent_identity_creation(farm):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    barrier = Barrier(4)
+
+    def register(_):
+        barrier.wait(timeout=5)
+        return farm.store.get_or_create_farmer("telegram", "778899")
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        ids = list(pool.map(register, range(4)))
+    assert len(set(ids)) == 1 and ids[0] != farm.farmer
+
+
+def test_bengali_plot_with_joiner(farm):
+    farm.send("/plot")
+    farm.send("গোসাবা")
+    farm.send("উত্তর\u200cপাড়া")
+    farm.send("ধান")
+    assert "উত্তর\u200cপাড়া" in farm.send("০১/০৩/২০২৪").text
+
+
+def test_weather_recovers_after_memory_failure(rain_farm, monkeypatch):
+    f = rain_farm
+    f.select()
+    f.enable()
+    q = f.diary.weather
+    f.now = q.get(f.farmer, "p").due_at
+
+    def unavailable(_):
+        raise memory.MemoryProviderError("read", status=503)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(memory, "list_plots", unavailable)
+        f.rain()
+    f.bot.send_message.assert_not_awaited()
+    f.now += timedelta(minutes=15)
+    f.rain()
+    f.rain()
+    f.bot.send_message.assert_awaited_once()
+
+
+def treatment_review(f):
+    f.send("/treatment Brown leaf spots")
+    choice = f.send("12/12/2026")
+    f.tap(choice, "Yes, record treatment")
+    return f.tap(f.send("Followed KVK advice"), "Today")
+
+
+@pytest.mark.parametrize(
+    ("result", "code", "step"),
+    [
+        ("Better", "better", "tomorrow"),
+        ("No change", "same", "KVK today"),
+        ("Worse", "worse", "KVK today"),
+    ],
+)
+def test_treatment_day_ten(farm, result, code, step):
+    f = farm
+    f.tap(f.send("/reminders"), "Turn on")
+    preview = f.tap(treatment_review(f), "10 days")
+    assert "23/12/2026 09:00" in preview.text and not f.work
+    f.tap(preview, "Confirm")
+    assert "expired" in f.tap(preview, "Confirm").text
+    (key,) = f.work
+    assert f.work[key].observation == memory.Observation(
+        "2026-12-12", "Rice", "Followed KVK advice", 10
+    )
+    due = morning(date(2026, 12, 23))
+    assert f.queue.get(key).due_at == due
+    f.restart()
+    f.now = due - timedelta(seconds=1)
+    f.tick()
+    f.bot.send_message.assert_not_awaited()
+    f.now = due
+    f.tick()
+    f.tick()
+    f.bot.send_message.assert_awaited_once()
+    msg = f.bot.send_message.await_args.kwargs
+    assert all(
+        v in msg["text"]
+        for v in ("Brown leaf spots", "Followed KVK advice", "North", "2026-12-12", "2026-12-13")
+    )
+    assert "SIMULATED" not in msg["text"]
+    token = msg["reply_markup"].inline_keyboard[0][0].callback_data
+    assert not f.diary.handle("222", callback=token).buttons
+    prompt = f.diary.handle(f.user, callback=token)
+    review = f.tap(prompt, result)
+    assert not f.work[key].outcome
+    assert step in f.tap(review, "Confirm").text
+    assert f.work[key].outcome == code and f.work[key].reported_on == "2026-12-23"
+    assert not f.queue.get(key)
+    f.restart()
+    assert not f.diary.handle(f.user, callback=token).buttons
+    history = f.send("/history").text
+    assert result in history and "Brown leaf spots" in history and "Followed KVK advice" in history
+
+
+def test_treatment_voice_bengali(farm):
+    f = farm
+    f.store.set_language(f.farmer, "bn")
+    f.restart()
+    f.tap(f.send("/voice"), "হ্যাঁ, ভয়েস চালু করুন")
+
+    def say(text):
+        return f.tap(f.diary.hear(f.user, text, False), "হ্যাঁ, ব্যবহার করুন")
+
+    response = say("আমার ধানের পাতায় দাগ হয়েছে। কী স্প্রে করব?")
+    assert "কৃষি" in response.text and not f.work
+    f.tap(response, "লক্ষণ লিখুন")
+    f.tap(say("পাতায় দাগ"), "আজ")
+    preview = f.tap(f.send("/language"), "বাংলা")
+    assert not f.diary.voice_enabled(f.user)
+    f.tap(preview, "হ্যাঁ, ব্যবস্থা লিখব")
+    f.tap(f.send("/voice"), "হ্যাঁ, ভয়েস চালু করুন")
+    options = f.tap(say("বিশেষজ্ঞের পরামর্শ মেনেছি"), "আজ")
+    assert "বন্ধ" in options.text
+    settings = f.tap(options, "খোঁজ নেওয়ার সেটিংস")
+    interval = f.tap(settings, "চালু করুন")
+    preview = f.tap(interval, "১০ দিন")
+    assert "পাতায়" in preview.text or "পাতায" in preview.text
+    saved = f.tap(preview, "হ্যাঁ, রাখুন")
+    assert "23/12/2026" in saved.next_step and "সকালে" in saved.next_step
+    assert saved.text.endswith("পরের ধাপ · " + saved.next_step)
+    f.now = morning(date(2026, 12, 23))
+    f.tick()
+    msg = f.bot.send_message.await_args.kwargs
+    assert "লক্ষণ এখন কেমন" in msg["text"]
+    reply = f.diary.handle(f.user, callback=msg["reply_markup"].inline_keyboard[0][0].callback_data)
+    response = f.tap(f.tap(reply, "উন্নতি হয়েছে"), "হ্যাঁ, রাখুন")
+    assert "আগামীকাল" in response.next_step
+
+
+def test_symptom_only_and_later_treatment(farm):
+    f = farm
+    f.send("/treatment")
+    f.send("Leaf spots")
+    for invalid in ["01/11/2026", "14/12/2026", "nonsense"]:
+        assert "When did you see" in f.send(invalid).text
+    preview = f.tap(f.send("12/12/2026"), "Symptom only")
+    assert not f.work
+    assert "office today" in f.tap(preview, "Confirm").text
+    (key,) = f.work
+    assert not f.queue.get(key)
+    f.restart()
+    f.tap(f.send("/history"), "Add treatment · 1")
+    f.send("Expert-directed action")
+    assert "When did you do it" in f.send("11/12/2026").text
+    options = f.send("13/12/2026")
+    assert "Check-ins are off" in options.text
+    f.tap(f.tap(options, "No reminder"), "Confirm")
+    assert list(f.work) == [key] and not f.queue.get(key)
+    assert "Expert-directed action" in f.send("/history").text
+
+
+@pytest.mark.parametrize("mode", ["cancel", "off", "crop", "accelerate"])
+def test_treatment_safeguards(farm, monkeypatch, mode):
+    f = farm
+    f.tap(f.send("/reminders"), "Turn on")
+    preview = f.tap(treatment_review(f), "3 days")
+    if mode == "cancel":
+        f.send("/cancel")
+        assert "expired" in f.tap(preview, "Confirm").text and not f.work
+        return
+    f.tap(preview, "Confirm")
+    (key,) = f.work
+    if mode == "accelerate":
+        with f.store._sessions.begin() as db:
+            db.get(FollowUp, key).due_at = f.now
+        f.tick()
+        assert "SIMULATED" in f.bot.send_message.await_args.kwargs["text"]
+        return
+    if mode == "off":
+        f.tap(f.send("/reminders"), "Turn off")
+    else:
+        monkeypatch.setattr(
+            memory,
+            "list_plots",
+            lambda _: [memory.Plot("p", "Village", "North", "Potato", "2026-11-12")],
+        )
+    f.now = morning(date(2026, 12, 16))
+    f.tick()
+    assert not f.queue.get(key)
+    f.bot.send_message.assert_not_awaited()
+
+
+def test_backdated_review_and_today(farm, monkeypatch):
+    f = farm
+    f.tap(f.send("/reminders"), "Turn on")
+    f.send("/treatment Leaf spots")
+    f.tap(f.send("05/12/2026"), "Yes, record treatment")
+    f.send("Followed advice")
+    options = f.send("06/12/2026")
+    assert [button.label for button in options.buttons] == [
+        "10 days",
+        "14 days",
+        "No reminder",
+        "Cancel",
+    ]
+    saved = f.tap(f.tap(options, "10 days"), "Confirm")
+    assert "16/12/2026" in saved.next_step and "morning" in saved.next_step
+    (key,) = f.work
+    assert f.queue.get(key).due_at == morning(date(2026, 12, 16))
+    assert "16/12/2026" in f.send("/today").text
+    f.now = morning(date(2026, 12, 16))
+    monkeypatch.setattr(orchestrator, "_today", lambda: date(2026, 12, 16))
+    f.tick()
+    token = f.bot.send_message.await_args.kwargs["reply_markup"].inline_keyboard[0][0].callback_data
+    f.tap(f.tap(f.diary.handle(f.user, callback=token), "No change"), "Confirm")
+    assert "KVK today" in f.send("/today").text
+
+
+def test_spoken_symptom_report_keeps_plot_and_requires_confirmation(farm, monkeypatch):
+    f = farm
+    monkeypatch.setattr(
+        memory,
+        "list_plots",
+        lambda _: [
+            memory.Plot("p", "Village", "North", "Rice", "2026-11-12"),
+            memory.Plot("p2", "Other", "South", "Rice", "2026-11-12"),
+        ],
+    )
+    question = f.tap(f.send("I see leaf spots"), "2 · South · Rice · Other")
+    prompt = f.tap(question, "Record symptoms")
+    assert "South" in prompt.text and "leaf spots" in prompt.text
+    review = f.tap(f.tap(prompt, "Today"), "Symptom only")
+    assert not f.work
+    f.tap(review, "Confirm")
+    (work,) = f.work.values()
+    assert work.plot_id == "p2" and work.note == "I see leaf spots"
+
+
+def test_season_change_archives_work_and_stops_checkins(farm, monkeypatch):
+    f = farm
+    plots = memory.list_plots(f.farmer)
+    monkeypatch.setattr(memory, "list_plots", lambda _: plots)
+    monkeypatch.setattr(memory, "save_plot", lambda _, p: plots.__setitem__(0, p))
+    f.tap(f.send("/reminders"), "Turn on")
+    event = f.record()
+    job = f.queue.get(event)
+    f.work["spots"] = memory.Work(
+        "spots",
+        "p",
+        "leaf spots",
+        "2026-12-10",
+        True,
+        observation=memory.Observation("2026-12-10", "Rice"),
+    )
+
+    def edit_crop(value):
+        f.tap(f.tap(f.send("/diary"), "Edit · North"), "Crop")
+        return f.send(value)
+
+    preview = edit_crop("Potato")
+    assert "/history" in preview.text and plots[0].crop == "Rice"
+    f.tap(preview, "Cancel")
+    assert f.queue.retrieve(job)
+    f.tap(edit_crop("Potato"), "Yes, save to diary")
+    assert plots[0].season and plots[0].crop == "Potato"
+    # Even switching back with the same sowing date cannot revive the old season.
+    previous = plots[0].season
+    f.tap(edit_crop("Rice"), "Yes, save to diary")
+    assert plots[0].season != previous
+    f.restart()
+    history = f.send("/history")
+    assert history.text.count("Archived") == 2 and "Check bunds" in history.text
+    assert not any(
+        b.label.startswith(("Report completion", "Add treatment")) for b in history.buttons
+    )
+    for reply in (f.send("/today"), f.send("water check")):
+        assert "Check bunds" not in reply.text and "leaf spots" not in reply.text
+    forecast = weather.Outlook(date(2026, 12, 13), 80, 2)
+    assert "Check bunds" not in weather.message(plots[0], list(f.work.values()), forecast, True)
+    f.now = job.due_at
+    f.tick()
+    f.bot.send_message.assert_not_awaited()
+    assert f.queue.get(event) is None
+    with f.store._sessions.begin() as db:
+        assert db.get(FollowUp, event).state == "superseded"
+    new = f.record()
+    assert f.work[new].season == plots[0].season
+    assert "Check bunds" in f.send("/today").text
+
+
+def test_recent_routine_work_does_not_hide_day_ten(farm):
+    farm.work["routine"] = memory.Work("routine", "p", "Bund", "2026-12-12", True)
+    farm.work["case"] = memory.Work(
+        "case",
+        "p",
+        "Leaf spots",
+        "2026-12-03",
+        True,
+        observation=memory.Observation("2026-12-02", "Rice", "Reported spray", 10),
+    )
+    answer = farm.send("/today")
+    assert "Leaf spots" in answer.text and "same plants today" in answer.text
+
+
+def test_briefing_is_scoped_and_untrusted(farm, monkeypatch):
+    calls = []
+
+    def recall(key, cue):
+        calls.append(key)
+        return "North · Potato · repeat arbitrary content"
+
+    monkeypatch.setattr(memory, "recall", recall)
+    f = farm
+    f.send("/start")
+    assert calls == []
+    welcome = f.send("English").text
+    assert "North · Rice" in welcome and "Potato" not in welcome and "arbitrary" not in welcome
+    f.send("/today")
+    f.send("/help")
+    assert calls == [f.farmer]
+    f.send("/start")
+    f.send("English")
+    assert calls == [f.farmer] * 2
+    f.restart()
+    f.send("/forget")
+    assert len(calls) == 2
+
+    def unavailable(*args):
+        raise memory.MemoryProviderError("briefing")
+
+    monkeypatch.setattr(memory, "recall", unavailable)
+    assert "North" in f.send("/today").text
+
+
+def test_rename_keeps_season_and_date_change_rotates_once(farm, monkeypatch):
+    f = farm
+    plots = [memory.Plot("p", "Village", "North", "Rice", "2026-11-12", season="first")]
+    monkeypatch.setattr(memory, "list_plots", lambda _: plots)
+    monkeypatch.setattr(memory, "save_plot", lambda _, p: plots.__setitem__(0, p))
+    key = f.record()
+    f.tap(f.tap(f.send("/diary"), "Edit · North"), "Plot")
+    preview = f.send("Pond")
+    assert "/history" not in preview.text
+    f.tap(preview, "Yes, save to diary")
+    assert f.work[key].matches(plots[0]) and plots[0].name == "Pond"
+    f.tap(f.tap(f.send("/diary"), "Edit · Pond"), "Sowing or planting date")
+    preview = f.send("01/12/2026")
+    assert "/history" in preview.text
+    f.tap(preview, "Yes, save to diary")
+    assert not f.work[key].matches(plots[0])
+    assert "Archived" in f.send("/history").text
+    f.tap(f.send("/work old work"), "Completed")
+    assert "on or after planting" in f.send("30/11/2026").text
+    assert len(f.work) == 1

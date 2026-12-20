@@ -76,7 +76,8 @@ def test_cache_and_cancellation(monkeypatch):
 
 
 @pytest.fixture
-def farm(tmp_path):
+def farm(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.memory.recall", lambda *_: "")
     engine = operational_engine(f"sqlite:///{(tmp_path / 'warnings.db').as_posix()}")
     Base.metadata.create_all(engine)
     store = OperationalStore(engine, "district-alert-testing-secret-only")

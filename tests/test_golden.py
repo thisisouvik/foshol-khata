@@ -54,6 +54,7 @@ def check_advice(text, action):
 
 @pytest.mark.parametrize("row", UTTERANCES, ids=[f"BN-{i + 1:02}" for i in range(len(UTTERANCES))])
 def test_bengali(row, tmp_path, monkeypatch):
+    monkeypatch.setattr("app.memory.recall", lambda *_: "")
     engine = operational_engine(f"sqlite:///{(tmp_path / 'test.db').as_posix()}")
     Base.metadata.create_all(engine)
     store = OperationalStore(engine, "synthetic-golden-diary-test-secret")

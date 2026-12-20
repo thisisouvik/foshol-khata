@@ -50,10 +50,19 @@ def normalized(value: str) -> str:
     return unicodedata.normalize("NFC", " ".join(value.casefold().split()).strip(" ?।.!"))
 
 
+def mentions_symptoms(text: str) -> bool:
+    value = normalized(text)
+    return any(term in value for term in ("দাগ", "পচন", "পোকা", "leaf spot", "spots on", "পাতা হলুদ"))
+
+
 def intent(text: str) -> str:
     """Identify clear reports but always collect the status by explicit choice."""
     value = normalized(text)
-    if value in QUESTIONS or re.match(r"^আমি কি .*?(দেবো?|করবো?|দেখবো?)$", value):
+    if (
+        mentions_symptoms(text)
+        or value in QUESTIONS
+        or re.match(r"^আমি কি .*?(দেবো?|করবো?|দেখবো?)$", value)
+    ):
         return "ask"
     if value.startswith(("did i ", "have i ", "আমি কি ", "কাজটা হয়েছে", "কাজ কি")):
         return "history"
@@ -119,11 +128,78 @@ def outcome_label(value: str, t) -> str:
     }[value]
 
 
+def treatment_step(outcome: str, t) -> str:
+    if outcome == "better":
+        return t("আগামীকাল একই গাছের পাতা আবার দেখুন।", "Check the same plants again tomorrow.")
+    return t(
+        "আজই এই নথি স্থানীয় কৃষি দপ্তর বা কৃষি বিজ্ঞান কেন্দ্রে দেখান।",
+        "Show this record to your local agriculture office or KVK today.",
+    )
+
+
+def planting_step(t) -> str:
+    return t(
+        "আজ আমার খাতা থেকে রোপণের তারিখ ঠিক করুন।",
+        "Update the planting date in My Diary today.",
+    )
+
+
+def work_step(work: Work, today: date, t) -> str:
+    """Review the farmer's plan without recommending the recorded activity."""
+    if work.done:
+        if work.day < today.isoformat():
+            return t("আজ জমিতে কী পরিবর্তন হয়েছে দেখুন।", "Check the field for changes today.")
+        return t(
+            "আগামীকাল জমিতে কী পরিবর্তন হয়েছে দেখুন।",
+            "Check the field for changes tomorrow.",
+        )
+    day = date.fromisoformat(work.day)
+    if day <= today:
+        return t("আজ কাজের হিসাবে পরিকল্পনাটি মিলিয়ে নিন।", "Review the plan in Work history today.")
+    return t(
+        f"{day:%d/%m/%Y} তারিখে কাজের হিসাবে পরিকল্পনাটি মিলিয়ে নিন।",
+        f"Review the plan in Work history on {day:%d/%m/%Y}.",
+    )
+
+
+def outcome_step(work: Work, t) -> str:
+    if work.observation:
+        return treatment_step(work.outcome, t)
+    if work.outcome == "worse":
+        return t("আজই স্থানীয় কৃষি দপ্তরে যোগাযোগ করুন।", "Contact your local agriculture office today.")
+    if work.outcome == "same":
+        if work.previous_outcome == "same":
+            return t(
+                "দুটি রিপোর্ট আজই স্থানীয় কৃষি দপ্তর বা কৃষি বিজ্ঞান কেন্দ্রে দেখান।",
+                "Share both observations with your local agriculture office or KVK today.",
+            )
+        return t(
+            "আজ একই জায়গার অবস্থা আবার মিলিয়ে দেখুন।",
+            "Compare the same spot with your earlier observation today.",
+        )
+    if work.outcome == "notyet":
+        return t(
+            "আজ কাজের হিসাবে বাকি কাজটি দেখে নিন।", "Review the unfinished task in Work history today."
+        )
+    return t(
+        "আগামীকাল একই জায়গায় উন্নতি বজায় আছে কি না দেখুন।",
+        "Check tomorrow whether the improvement has lasted.",
+    )
+
+
 def line(work: Work, t) -> str:
     state = t("হয়েছে", "Completed") if work.done else t("পরিকল্পনা", "Planned")
     if work.planned and work.done:
         state = t("পরিকল্পিত কাজ হয়েছে", "Planned task completed")
     result = f"{work.day} · {state} · {work.note}"
+    if obs := work.observation:
+        result = f"{obs.observed_on} · {obs.crop} · " + t("লক্ষণ", "Symptom") + f" · {work.note}"
+        if obs.treatment:
+            result += (
+                f"\n{work.day} · "
+                + t("আপনার জানানো ব্যবস্থা", "Treatment you reported")
+                + f" · {obs.treatment}"
+            )
     if work.previous_outcome:
         result += f"\n{work.previous_reported_on} · {outcome_label(work.previous_outcome, t)}"
     if work.outcome:
@@ -144,10 +220,11 @@ def answer(plot: Plot, records: list[Work], question: str, today: date, t) -> st
                 "I lack enough verified guidance or plot details. Ask your local agriculture office or KVK today.",
             )
         )
+    records = [w for w in records if w.matches(plot)]
     history = [t("বোনা বা রোপণ", "Planted") + " · " + plot.sowing_date]
     latest = max(
-        (w for w in records if w.outcome and w.day >= plot.sowing_date),
-        key=lambda w: w.reported_on,
+        (w for w in records if w.outcome),
+        key=lambda w: (w.reported_on, w.outcome == "worse", w.day),
         default=None,
     )
     if latest and latest.outcome == "worse":

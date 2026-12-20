@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date as calendar_date
 from hashlib import sha256
 from typing import Any
@@ -54,9 +54,39 @@ class Plot:
     name: str
     crop: str
     sowing_date: str | None
+    season: str = ""
+    source_id: str = field(default="", compare=False, repr=False)
 
 
 PLOT_SOURCE_LABEL = {"record_type": "foshol_plot"}
+
+
+REVIEW_DAYS = (10, 3, 7, 14)
+
+
+@dataclass(frozen=True)
+class Observation:
+    """Work.note is the symptom. Work.day is the application date if treated."""
+
+    observed_on: str
+    crop: str
+    treatment: str = ""
+    review_days: int = 0
+
+    def __post_init__(self):
+        calendar_date.fromisoformat(self.observed_on)
+        if (
+            not self.crop
+            or len(self.treatment) > 100
+            or self.review_days
+            and (not self.treatment or self.review_days not in REVIEW_DAYS)
+        ):
+            raise ValueError("Invalid observation")
+
+    def matches(self, plot: Plot) -> bool:
+        return self.crop == plot.crop and (
+            not plot.sowing_date or self.observed_on >= plot.sowing_date
+        )
 
 
 @dataclass(frozen=True)
@@ -72,14 +102,41 @@ class Work:
     planned: bool = False
     previous_outcome: str = ""
     previous_reported_on: str = ""
+    observation: Observation | None = None
+    season: str = ""
+
+    def matches(self, plot: Plot) -> bool:
+        """Legacy work belongs only to the original season of its own plot."""
+        return (
+            self.plot_id == plot.plot_id
+            and self.season == plot.season
+            and (not plot.sowing_date or self.day >= plot.sowing_date)
+            and (not self.observation or self.observation.matches(plot))
+        )
 
 
 def save_work(farmer_id: str, plot: Plot, work: Work) -> str:
-    if plot.plot_id != work.plot_id or not 1 <= len(work.note) <= 100:
+    if not work.matches(plot) or not 1 <= len(work.note) <= 100:
         raise ValueError("Invalid plot or work")
     status = "completed" if work.done else "planned"
     if work.planned:
         status = "planned"
+    statement = f"{status} · {work.note}"
+    extra = {}
+    if obs := work.observation:
+        if (
+            not work.done
+            or calendar_date.fromisoformat(obs.observed_on) > calendar_date.fromisoformat(work.day)
+            or (not obs.treatment and work.day != obs.observed_on)
+        ):
+            raise ValueError("Invalid symptom or treatment")
+        statement = f"Farmer observed {obs.observed_on} · {obs.crop} · {work.note}"
+        extra = {"observed_on": obs.observed_on, "observed_crop": obs.crop}
+        if obs.treatment:
+            statement += (
+                f" · Farmer reports expert-directed treatment on {work.day} · {obs.treatment}"
+            )
+            extra.update(treatment=obs.treatment, review_days=str(obs.review_days))
     report = ""
     if work.previous_outcome:
         report = f" · reported {work.previous_reported_on} · {work.previous_outcome}"
@@ -88,12 +145,14 @@ def save_work(farmer_id: str, plot: Plot, work: Work) -> str:
         report += f" · reported {work.reported_on} · {completion} · {work.outcome}"
     return remember(
         farmer_id,
-        f"{status} · {work.note}{report}",
+        statement + report,
         plot_label=plot.name,
         date=work.day,
         event_id=f"work:{work.event_id}",
         labels={
             "record_type": "foshol_work",
+            **extra,
+            **({"season": work.season} if work.season else {}),
             "plot_id": plot.plot_id,
             "event_id": work.event_id,
             "note": work.note,
@@ -144,6 +203,15 @@ def list_work(farmer_id: str, plot_id: str) -> list[Work]:
                     row["status"] == "planned" and bool(row.get("outcome")),
                     row.get("previous_outcome", ""),
                     row.get("previous_reported_on", ""),
+                    Observation(
+                        row["observed_on"],
+                        row["observed_crop"],
+                        row.get("treatment", ""),
+                        int(row.get("review_days", "0")),
+                    )
+                    if row.get("observed_on")
+                    else None,
+                    season=row.get("season", ""),
                 )
             if page.next is None:
                 break
@@ -263,20 +331,24 @@ def remember(
         return source.id
 
 
-def save_plot(farmer_id: str, plot: Plot) -> str:
-    """Save or replace a confirmed plot under its stable source ID."""
-    statement = (
+def _plot_statement(plot: Plot) -> str:
+    return (
         f"গ্রাম · {plot.village}\nজমি · {plot.name}\nফসল · {plot.crop}\n"
         f"বোনা বা রোপণের তারিখ · {plot.sowing_date or 'জানা নেই'}"
     )
+
+
+def save_plot(farmer_id: str, plot: Plot) -> str:
+    """Save or replace a confirmed plot under its stable source ID."""
     return remember(
         farmer_id,
-        statement,
+        _plot_statement(plot),
         plot_label=plot.name,
         date=plot.sowing_date,
         event_id=f"plot:{plot.plot_id}",
         labels={
             **PLOT_SOURCE_LABEL,
+            **({"season": plot.season} if plot.season else {}),
             "plot_id": plot.plot_id,
             "village": plot.village,
             "plot_name": plot.name,
@@ -284,6 +356,39 @@ def save_plot(farmer_id: str, plot: Plot) -> str:
             "sowing_date": plot.sowing_date or "unknown",
         },
     )
+
+
+def correct_plot(farmer_id: str, old: Plot, new: Plot) -> bool:
+    """Update the authoritative source even if learning is still pending."""
+    if old.plot_id != new.plot_id:
+        raise ValueError("Cannot correct a different plot")
+    ids = []
+    if old.source_id:
+        filters = {**PLOT_SOURCE_LABEL, "plot_id": old.plot_id}
+        try:
+            with _client("plot memory lookup", space_for(farmer_id)) as client:
+                ids = [
+                    str(item.id)
+                    for item in client.memories.iter(labels=filters)
+                    if item.source
+                    and item.source.id == old.source_id
+                    and all(item.source.labels.get(k) == v for k, v in filters.items())
+                    and item.status in ("current", "clash")
+                ]
+        except DiaryMemoryError:
+            trace.flag("Plot memory lookup unavailable")
+    save_plot(farmer_id, new)
+    if not ids:
+        trace.flag("Plot source updated without a learned match")
+        return False
+    try:
+        for item_id in ids:
+            correct(farmer_id, item_id, _plot_statement(new))
+    except DiaryMemoryError:
+        trace.flag("Plot source updated, learned correction unconfirmed")
+        return False
+    trace.flag("Plot memory corrected")
+    return True
 
 
 def list_plots(farmer_id: str) -> list[Plot]:
@@ -301,6 +406,8 @@ def list_plots(farmer_id: str) -> list[Plot]:
                 plots.append(
                     Plot(
                         plot_id=labels["plot_id"],
+                        source_id=getattr(source, "id", ""),
+                        season=labels.get("season", ""),
                         village=labels["village"],
                         name=labels["plot_name"],
                         crop=labels["crop"],
