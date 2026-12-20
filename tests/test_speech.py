@@ -77,6 +77,31 @@ def test_voice_consent_readback_and_fallback(diary):
     assert normalize("আমন", "name") == "আমন"
 
 
+def test_voice_plot_today_button_keeps_draft_until_confirmed(diary):
+    bot, plots = diary
+    start(bot)
+    for word in ["গোসাবা", "উত্তর", "ধান"]:
+        reply = tap(bot, bot.hear("123", word, False), "হ্যাঁ, ব্যবহার করুন")
+    review = tap(bot, reply, "আজ")
+    assert "উত্তর" in review.text and "গোসাবা" in review.text and not plots
+    saved = tap(bot, review, "হ্যাঁ, খাতায় রাখুন")
+    assert len(plots) == 1 and plots[0].sowing_date
+    advice = tap(bot, saved, "আজকের পরামর্শ")
+    assert advice.next_step and "সব ঠিক আছে?" not in advice.text
+
+
+@pytest.mark.parametrize("command", ["/diary", "/today", "/ask", "/history", "/work", "/treatment"])
+def test_empty_diary_resumes_voice_setup(diary, command):
+    bot, plots = diary
+    start(bot)
+    bot.handle("123", text="/cancel")
+    prompt = bot.handle("123", text=command)
+    assert "গ্রামের নাম" in prompt.text
+    next_prompt = tap(bot, bot.hear("123", "গোসাবা", False), "হ্যাঁ, ব্যবহার করুন")
+    assert "কী নামে" in next_prompt.text and not plots
+    assert "কী নামে" in bot.handle("123", text=command).text
+
+
 def test_audio_failures_and_silence(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     with pytest.raises(audio.SpeechError):

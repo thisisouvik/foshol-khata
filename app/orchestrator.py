@@ -1103,7 +1103,7 @@ class DiaryOrchestrator:
             return self._expired()
         if action == "save":
             return self._save(farmer_id, session)
-        if action == "today":
+        if action == "sown_today":
             return self._capture(session, _today().isoformat())
         if action == "unknown":
             return self._capture(session, None)
@@ -1157,7 +1157,7 @@ class DiaryOrchestrator:
             buttons[:0] = self._voice_buttons(session)
         if draft.question == 3:
             buttons[:0] = [
-                (session.t("আজ", "Today"), "today", None),
+                (session.t("আজ", "Today"), "sown_today", None),
                 (session.t("তারিখ জানা নেই", "Date unknown"), "unknown", None),
             ]
         return self._reply(
@@ -1255,15 +1255,20 @@ class DiaryOrchestrator:
             else guide.planting_step(session.t),
         )
 
+    def _empty_diary(self, session: Session) -> Reply:
+        """Ask for the missing plot without losing answers already given."""
+        session.turn = None
+        if session.draft is None:
+            session.draft = PlotDraft()
+        prompt = self._ask_plot(session)
+        intro = session.t("আগে জমির তথ্য খাতায় রাখুন।", "Save your first plot to continue.")
+        return replace(prompt, text=f"{intro}\n\n{prompt.text}")
+
     def _diary(self, farmer_id: str, session: Session, page: int = 0) -> Reply:
         session.turn = None
         plots = memory.list_plots(farmer_id)
         if not plots:
-            return self._menu(
-                session,
-                session.t("খাতায় এখনও কোনো জমি নেই।", "Your diary has no plots yet."),
-                step=session.t("এখন নতুন জমি যোগ করুন।", "Add a plot now."),
-            )
+            return self._empty_diary(session)
         session.draft = None
         start = page * PLOTS_PER_PAGE
         end = start + PLOTS_PER_PAGE
@@ -1546,6 +1551,11 @@ class DiaryOrchestrator:
         return short
 
     def _begin_field(self, farmer_id: str, session: Session, mode: str, text: str = "") -> Reply:
+        if (
+            session.draft
+            and self.store.onboarding_state(farmer_id) == OnboardingState.AWAITING_PLOT
+        ):
+            return self._empty_diary(session)
         session.draft = None
         session.turn = FieldTurn(mode, text=" ".join(text.split()) if mode != "history" else "")
         return self._field(farmer_id, session)
@@ -1560,11 +1570,7 @@ class DiaryOrchestrator:
         if turn.plot is None:
             plots = memory.list_plots(farmer_id)
             if not plots:
-                return self._menu(
-                    session,
-                    t("খাতায় এখনও কোনো জমি নেই।", "Your diary has no plots yet."),
-                    step=t("এখন নতুন জমি যোগ করুন।", "Add a plot first with /plot now."),
-                )
+                return self._empty_diary(session)
             if action == "field_plot":
                 turn.plot = next((p for p in plots if p.plot_id == value), None)
             elif len(plots) == 1:
