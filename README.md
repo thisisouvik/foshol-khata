@@ -24,6 +24,10 @@
 
 ## Demo
 
+**[Watch the Foshol Khata demo on YouTube](https://youtu.be/s_KgAgkxS08)** · Bengali narration with English captions
+
+See a farmer record a voice note in Telegram, then follow a simulated ten-day check-in from the first report of leaf spots to the farmer’s update and next step.
+
 | If you have… | Try this | What to look for |
 | --- | --- | --- |
 | 30 seconds | Open the interactive example in [English](https://foshol-khata.vercel.app/?lang=en#diary-example) or [বাংলা](https://foshol-khata.vercel.app/#diary-example). Choose **No change**, then **Worse**. | The next action changes with the answer. The website uses a fictional work check-in and saves nothing. |
@@ -32,7 +36,7 @@
 
 **Where to try it** · [Website](https://foshol-khata.vercel.app/) · [@FosholKhatabot](https://t.me/FosholKhatabot) · [Editable Buildathon deck](output/Foshol-Khata-Buildathon-2026.pptx)
 
-**Release status.** This repository includes Phases 1–20. The [silent rehearsal](output/diary-replay.mp4) covers an earlier version with simulated delivery. The narrated phone demo is pending. Check `/help` for `/treatment` and `/lowdata` on the worker you use. The website and Telegram worker run separately. Use fictional data only.
+**Release status.** This repository includes Phases 1–20. Check `/help` for `/treatment` and `/lowdata` on the worker you use. The website and Telegram worker run separately. Use fictional data only.
 
 ### Website and Telegram screenshots
 
