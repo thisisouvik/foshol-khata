@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 388" width="1200" height="388" role="img" aria-labelledby="title desc">
+  <title id="title">Foshol Khata follows one paddy plot from a reported symptom to a confirmed outcome</title>
+  <desc id="desc">Fictional example in Gosaba. A farmer reports spots on rice, confirms an expert-directed treatment and selects ten days. The bot retrieves that case. The farmer reports improvement and gets one check for tomorrow.</desc>
+  <rect width="1200" height="388" rx="24" fill="#173b2e"/>
+  <g font-family="Arial, sans-serif">
+    <g fill="#f4f0de" font-size="22">
+      <text x="38" y="48" font-weight="700">Gosaba   /   North plot   /   Rice</text>
+      <text x="1162" y="48" text-anchor="end" fill="#ffcd60">Illustrative diary   ·   Test data</text>
+    </g>
+    <g fill="#faf7ee">
+      <rect x="26" y="78" width="368" height="278" rx="17"/>
+      <rect x="416" y="78" width="368" height="278" rx="17"/>
+      <rect x="806" y="78" width="368" height="278" rx="17" fill="#e6efd9"/>
+    </g>
+    <g fill="#365e40" font-size="17" letter-spacing="2" font-weight="700">
+      <text x="52" y="119">DAY 0</text>
+      <text x="442" y="119">DAY 10</text>
+      <text x="832" y="119">DAY 11</text>
+    </g>
+    <g fill="none" stroke="#295439" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M317 159 Q302 114 365 101 Q369 155 317 159Z" fill="#b3d198"/>
+      <path d="M308 167 Q324 145 350 121"/>
+      <g fill="#99501e" stroke="none">
+        <circle cx="329" cy="131" r="4"/><circle cx="344" cy="141" r="3.5"/><circle cx="344" cy="116" r="3"/>
+      </g>
+      <rect x="691" y="108" width="62" height="55" rx="8" fill="#ffda7c"/>
+      <path d="M692 124H752 M706 101V114 M738 101V114 M707 141L717 151L737 133"/>
+      <path d="M1092 162Q1076 130 1056 124Q1059 156 1092 162 M1093 150Q1096 108 1138 103Q1131 143 1093 150" fill="#97c483"/>
+      <path d="M1093 168V149 M1093 150L1118 122"/>
+    </g>
+    <g fill="#173b2e" font-size="29" font-weight="700">
+      <text x="52" y="197">Report leaf spots</text>
+      <text x="442" y="197">Recall the same case</text>
+      <text x="832" y="197">Check again</text>
+    </g>
+    <g fill="#28483a" font-size="21">
+      <text x="52" y="234">The farmer records a spray</text>
+      <text x="52" y="262">used on an expert’s advice.</text>
+      <text x="442" y="234">The bot names the plot and</text>
+      <text x="442" y="262">asks what changed.</text>
+      <text x="832" y="234">The farmer has one task</text>
+      <text x="832" y="262">for the next day.</text>
+    </g>
+    <path d="M52 287H368 M442 287H758 M832 287H1148" stroke="#b4c8ae" stroke-width="2"/>
+    <g fill="#235337" font-size="20" font-weight="700">
+      <text x="52" y="326">Review in 10 days</text>
+      <text x="442" y="326">Farmer confirms “Better”</text>
+      <text x="832" y="326">Look at the same plants</text>
+    </g>
+  </g>
+</svg>

@@ -138,7 +138,7 @@ The installed Python SDK handles memory writes, context, search, correction, and
 
 Rule: no farmer fact lives only in the ops DB. It holds identities, timers and logs.
 
-The first SQLite migration creates `farmers`, `identities`, and `consents`. It stores a random farmer UUID, channel IDs hashed with the server's HMAC secret, the latest consent and revocation timestamps per scope, and onboarding progress. [Phase 2 server setup](../README.md#phase-2-server-settings)
+The first SQLite migration creates `farmers`, `identities`, and `consents`. It stores a random farmer UUID, channel IDs hashed with the server's HMAC secret, the latest consent and revocation timestamps per scope, and onboarding progress. [Server configuration](../README.md#environment-configuration)
 
 | Table | Key fields | Notes |
 | --- | --- | --- |

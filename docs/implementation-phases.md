@@ -1,8 +1,8 @@
 # ফসল খাতা · Implementation phases
 
-**Status** · Phase 16 adds the [interactive demo and recording plan](demo-and-submission.md). [Results and limits](../eval_runs/2026-12-14.md). Phone acceptance and external submission remain open.
+**Status** · Phase 20 adds [low data mode](phase-20-low-data.md) to the Bengali and English diary. [Earlier results and limits](../eval_runs/2026-12-14.md). Phone acceptance and external submission remain open.
 
-This is the build order for the v0.1 demo. It starts with the nature-themed website, then builds the Bengali Telegram diary, its Geniffy memory loop, and the demo tools. See [design.md](../design.md) for the UI spec, [architecture.md](architecture.md) for system boundaries, and [roadmap-and-plan.md](roadmap-and-plan.md) for the broader event and release schedule.
+This is the build order for the v0.1 demo. It starts with the nature-themed website, then builds the Bengali Telegram diary, its Geniffy memory loop, and the demo tools. See [design.md](../design.md) for the UI spec and [architecture.md](architecture.md) for system boundaries.
 
 ## Approval and testing
 
@@ -78,7 +78,7 @@ and sources remain visible. No live warning feed is connected.
 
 **Build.** Run the golden Bengali utterance and advice sets and fix failures. Rehearse the landing-to-Telegram journey and the save → return → retrieve → continue sequence with a fresh test farmer. Finish the local setup instructions and prepare the Buildathon demo materials. Document any seeded history or compressed demo time in the walkthrough.
 
-**Test and approve.** Run frontend lint and build, backend lint and tests, and the golden evaluation. Check the documented targets of at least 24 of 30 correctly understood Bengali test utterances and a voice-reply p90 of 20 seconds or less on demo hardware. Rehearse consent, restart and recall, correction, deletion, simulated alert and damage, and the inspector on the demo device. Use the detailed [test cases](testing-and-eval.md) and [submission checklist](demo-and-submission.md) for final acceptance.
+**Test and approve.** Run frontend lint and build, backend lint and tests, and the golden evaluation. Check the documented targets of at least 24 of 30 correctly understood Bengali test utterances and a voice-reply p90 of 20 seconds or less on demo hardware. Rehearse consent, restart and recall, correction, deletion, simulated alert and damage, and the inspector on the demo device. Use the detailed [test cases](testing-and-eval.md) for final acceptance.
 
 ## Phases 10–15 · Proactive Telegram features
 
@@ -88,6 +88,18 @@ The worker supports plot rain forecasts, optional repeat check-ins, a ranked nex
 
 Try all three outcomes in Bengali and English. Check that the selection can be changed or cleared without writing a diary entry. Run backend lint, formatting, tests, disposable Geniffy checks, speech checks, frontend lint and the production build. Verify the hosted sample after rollout. Keep phone acceptance separate from automated results.
 
-## After v0.1
+## Phase 17 · Treatment memory and follow-ups
 
-The extension-worker dashboard, sharing consent, photo evidence, and damage export belong to the v0.2 pilot. The later roadmap covers WhatsApp, phone calls, more crops, and broader coverage. Each release starts with its own approved scope. [Release roadmap](roadmap-and-plan.md)
+Record a dated symptom on the selected plot. Add a farmer-reported treatment immediately or later through `/history`. Confirm a review date, then check recall, response confirmation and the timed next step. See the [Bengali rehearsal and test guide](phase-17-treatment.md).
+
+## Phase 18 · Session briefings and plot corrections
+
+Check that consent comes before retrieval. Confirm a crop or sowing date change in `/diary`, then verify that earlier work stays visible in `/history` and stops affecting advice and reminders. Inspect the demo trace and repeat after a restart. See the [Phase 18 test guide](phase-18-memory.md).
+
+## Phase 19 · One timed next step
+
+After a diary action, check the final line for one action and a time. Confirm that a long entry still gives a short Bengali voice response, and that the full entry remains readable if audio fails. Use the [Phase 19 test guide](phase-19-next-step.md).
+
+## Phase 20 · Low data mode
+
+Check compact daily advice, optional audio and the full details button in Telegram. Verify that switching modes preserves a pending confirmation and that expanding advice never triggers an AI review. Follow the [low data test guide](phase-20-low-data.md).

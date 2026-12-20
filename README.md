@@ -1,107 +1,86 @@
 <p align="center">
-  <img src="https://www.buildathon.studio1hq.com/brand-kit/readme-banner.jpg" alt="Buildathon 2026 by Studio1" width="100%" />
-</p>
-
-<p align="center">
-  <img src="web/public/brand.png" alt="Foshol Khata logo" width="84" height="84" />
+  <img src="web/public/brand.png" alt="Foshol Khata logo" width="78" height="78" />
 </p>
 
 <h1 align="center">ফসল খাতা · Foshol Khata</h1>
 
 <p align="center">
-  A bilingual (Bengali &amp; English) crop diary and field advisor for West Bengal smallholder farmers, built on Geniffy memory.
+  <strong>A Bengali voice diary that remembers the field and asks what happened next.</strong><br />
+  Buildathon 2026 · PS-04 · Climate-Resilient Farm Advisory · West Bengal, India
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Buildathon-2026-2f8cff?style=flat-square" alt="Buildathon 2026" />
-  <img src="https://img.shields.io/badge/Problem%20statement-PS--04-f26a1b?style=flat-square" alt="Problem statement PS-04" />
-  <img src="https://img.shields.io/badge/Memory-Geniffy-17b26a?style=flat-square" alt="Built with Geniffy" />
-  <img src="https://img.shields.io/badge/Telegram-@FosholKhatabot-26A5E4?style=flat-square&logo=telegram&logoColor=white" alt="Telegram @FosholKhatabot" />
+  <a href="https://foshol-khata.vercel.app/?lang=en#diary-example">Try the sample</a> ·
+  <a href="https://t.me/FosholKhatabot">Open Telegram</a> ·
+  <a href="#how-geniffy-is-used">Geniffy integration</a> ·
+  <a href="#how-it-works">Architecture</a> ·
+  <a href="#verification-and-testing">Test evidence</a> ·
+  <a href="#run-it-locally">Run locally</a>
 </p>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs&logoColor=white" alt="Next.js 16" />
-  <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19" />
-  <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/Tailwind%20CSS-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS 4" />
-  <img src="https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+" />
-  <img src="https://img.shields.io/badge/FastAPI-0.168-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI" />
-  <img src="https://img.shields.io/badge/aiogram-3-2CA5E0?style=flat-square&logo=telegram&logoColor=white" alt="aiogram 3" />
-  <img src="https://img.shields.io/badge/SQLite-SQLAlchemy%202%20%2B%20Alembic-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite with SQLAlchemy 2 and Alembic" />
-</p>
+**A farmer in Gosaba notices brown spots on rice leaves. Ten days after an expert advised a treatment, who remembers which plot it was and asks whether the spots improved?** Foshol Khata links the farmer’s original report, the action they took and the outcome in one private Telegram diary. The next reply gives one action and a time.
 
-<p align="center">
-  <a href="#demo">Demo</a> ·
-  <a href="#the-problem">Problem</a> ·
-  <a href="#what-we-built">What We Built</a> ·
-  <a href="#uniqueness-and-who-benefits">Uniqueness &amp; Impact</a> ·
-  <a href="#how-geniffy-is-used">Geniffy</a> ·
-  <a href="#how-it-works">Architecture &amp; Flow</a> ·
-  <a href="#tech-stack">Tech Stack</a> ·
-  <a href="#verification-and-testing">Verification</a> ·
-  <a href="#run-it-locally">Run It</a> ·
-  <a href="#team">Team</a>
-</p>
-
----
+![Illustrative follow-up on the North rice plot in Gosaba. The farmer records a treatment, reports improvement ten days later and gets a check for the following day.](docs/assets/paddy-follow-up.svg)
 
 ## Demo
 
-| Item | Status / Link |
-| --- | --- |
-| Video (3 minutes) | [Captioned rehearsal](output/diary-replay.mp4) · recorded bot text, simulated delivery, no audio |
-| Live web app | [Open Foshol Khata](https://foshol-khata.vercel.app/) |
-| Buildathon 2026 presentation | [Download the editable PowerPoint](output/Foshol-Khata-Buildathon-2026.pptx) · Slide 5 is reserved for the live demo recording. |
-| Telegram diary bot | [`@FosholKhatabot`](https://t.me/FosholKhatabot) |
-| Interactive demo | [Try a follow-up in English](https://foshol-khata.vercel.app/?lang=en#diary-example) · [বাংলা](https://foshol-khata.vercel.app/#diary-example) · Fictional data, no sign-in or writes |
-| Problem statement | PS-04 · Climate-Resilient Farm Advisory ([all statements](https://www.buildathon.studio1hq.com/problem-statements)) |
-| Product &amp; engineering docs | [`docs/README.md`](docs/README.md) · [`design.md`](design.md) · [`docs/implementation-phases.md`](docs/implementation-phases.md) |
+| If you have… | Try this | What to look for |
+| --- | --- | --- |
+| 30 seconds | Open the interactive example in [English](https://foshol-khata.vercel.app/?lang=en#diary-example) or [বাংলা](https://foshol-khata.vercel.app/#diary-example). Choose **No change**, then **Worse**. | The next action changes with the answer. The website uses a fictional work check-in and saves nothing. |
+| 2 minutes | Follow [the sample diary](#try-a-sample-diary) with a disposable chat. | The bot asks before saving. Reopen `/history` to see the saved symptom and treatment. Use `/today` for the review date. |
+| A local checkout | Run [the ten-day test](#verification-and-testing) or inspect [the live-provider test](tests/test_treatment_live.py). | A simulated clock advances ten days. The test checks retrieval, outcome confirmation and cleanup without messaging a real farmer. |
 
----
+**Where to try it** · [Website](https://foshol-khata.vercel.app/) · [@FosholKhatabot](https://t.me/FosholKhatabot) · [Editable Buildathon deck](output/Foshol-Khata-Buildathon-2026.pptx)
+
+**Release status.** This repository includes Phases 1–20. The [silent rehearsal](output/diary-replay.mp4) covers an earlier version with simulated delivery. The narrated phone demo is pending. Check `/help` for `/treatment` and `/lowdata` on the worker you use. The website and Telegram worker run separately. Use fictional data only.
 
 ## The problem
 
-- **Generic, plot-blind advice:** Radio programs, leaflets, and many advisory apps ignore each farmer's specific plot history, sowing date, past fieldwork, and cyclone exposure.
-- **No follow-through loop:** Existing tools answer a single question and stop, without tracking planned actions, verifying completion, or remembering outcomes across visits.
-- **No durable field &amp; damage record:** After cyclones like Amphan and Yaas in West Bengal, smallholders lacked dated, plot-level records (a CAG audit of Amphan relief noted gaps in damage assessment and beneficiary tracking).
-- **Language &amp; usability friction:** Most digital tools are text-heavy, English-first, and require repeated manual re-entry on shared low-end Android phones.
+A general crop bulletin cannot tell a farmer which field was sprayed, when it was done, or whether that particular field recovered. After a storm, the same farmer may also need a dated account of damage on each plot. A long form is awkward to complete while working in the field.
 
----
+Foshol Khata lets a farmer speak in Bengali, check the transcript and record the facts once. The diary keeps earlier seasons readable. The bot checks the current plot and crop before using old work in a reminder.
 
 ## What we built
 
-Foshol Khata combines a bilingual web landing experience with a memory-backed Telegram diary so farmers can record plots once, log planned and completed fieldwork, and receive guidance anchored in their own plot history.
+| PS-04 requirement | Farmer experience | Implementation and evidence |
+| --- | --- | --- |
+| Bengali with minimal reading | Bengali voice notes, spoken replies and buttons. English text and buttons are available through `/language`. | [Telegram adapter](app/channels/telegram.py) · [Speech tests](tests/test_speech.py) |
+| Low bandwidth | `/lowdata` keeps voice input, sends text first and offers playback on request. | [Low data guide](docs/phase-20-low-data.md) · [Field tests](tests/test_field.py) |
+| Private memory with consent | Review a plot before saving. Correct a crop, inspect history or erase a test diary. | [Geniffy adapter](app/memory.py) · [Consent and deletion tests](tests/test_orchestrator.py) |
+| Advice that remembers the field | A rice or potato check uses planting date, current work and optional rain information. Earlier seasons stay archived. | [Daily decision logic](app/advice/today.py) · [Season tests](tests/test_followups.py) |
+| A timed next step | A farmer reports a symptom and a treatment. The bot asks about the result on the chosen date and records the confirmed answer. | [Ten-day walkthrough](docs/phase-17-treatment.md) · [Scheduler](app/scheduler/followups.py) |
+| Climate resilience | `/alerts` relays official district notices. `/weather` checks plot-area rain. `/drill` rehearses a cyclone and a 48-hour damage check. | [Notice tests](tests/test_warnings.py) · [Simulated damage tests](tests/test_drills.py) |
+| Market information | `/market` compares dated mandi prices in West Bengal and can alert the farmer when a target is reached. | [Market adapter](app/scheduler/markets.py) · [Price tests](tests/test_markets.py) |
 
-- **Bilingual Telegram Crop Diary ([`app/channels/telegram.py`](app/channels/telegram.py), [`app/orchestrator.py`](app/orchestrator.py)):**
-  - Supports **Bengali (`বাংলা`)** and **English** with instant mid-session switching (`/language`) persisted across restarts.
-  - Enforces explicit memory consent before saving any farmer data.
-  - Guides plot setup (`Village`, `Plot`, `Crop`, `Sowing or planting date`) with mandatory read-back confirmation before writing to Geniffy.
-  - Provides `/diary` to inspect saved plots and edit individual fields, `/plot` to add new plots, and two-step `/forget` to erase both Geniffy memory and local operational state.
-- **Plot-Aware Field Guide &amp; Work Ledger ([`app/advice/guide.py`](app/advice/guide.py), [`app/memory.py`](app/memory.py)):**
-  - Logs planned vs. completed fieldwork (`/work`, `/history`) per plot without overwriting original planned records.
-  - Answers water-check questions (`/ask`) using the plot's sowing date, latest completed work, earliest open plan, and cited public sources (IRRI eastern India rice guide, West Bengal IWD potato guide, and India ERSS emergency referral), while escalating unsupported dosage or missing-data requests to the local agriculture office / KVK.
-- **Geniffy Memory Boundary &amp; Operational Store ([`app/memory.py`](app/memory.py), [`app/db/store.py`](app/db/store.py)):**
-  - Isolates all Geniffy SDK and REST calls inside [`app/memory.py`](app/memory.py), using deterministic `foshol-<sha256>` external IDs for idempotent confirmation retries.
-  - Uses SQLite locally and PostgreSQL in production for pseudonymous identities, consent, preferences, pending deletions, subscriptions, encrypted delivery destinations and public market quotes.
-- **Bilingual Next.js Landing Page &amp; Backend API ([`web/`](web/), [`app/main.py`](app/main.py)):**
-  - Editorial Bengali/English landing page featuring custom `Noto Sans Bengali`, `Noto Serif Bengali`, and `Instrument Serif` typography, an animated mustard-field hero with reduced-motion fallback, an interactive sample diary, a West Bengal district stories map, and deep links to `@FosholKhatabot`.
-  - FastAPI backend exposing `/healthz` and `DEMO_MODE` + `ADMIN_TOKEN` protected `/admin/...` routes ([`app/admin/inspector.py`](app/admin/inspector.py)).
-
----
+**Scope of the prototype.** The bot records what the farmer says they did on expert advice. It does not diagnose leaf spots, select pesticides or prescribe doses. The cyclone damage exercise is simulated. Official notices and public market data depend on upstream availability. A shared village dashboard for extension workers is outside the current prototype. The [inspector](#phase-8-diary-inspector) is restricted to disposable demo diaries.
 
 ## Try a sample diary
 
-1. Open [@FosholKhatabot](https://t.me/FosholKhatabot), send `/start`, choose a language and review the storage consent.
-2. Use `/plot` to add a fictional rice plot named **North** in **Gosaba**. Enter a planting date and check the summary before saving.
-3. Turn on `/reminders` if you want a follow-up. Send `/work Check field bunds`, choose **Planned** and confirm the date.
-4. Return to `/history` to report completion. Ask **আজ কী দেখব?** or **What should I check today?** to see the selected plot’s history and a source for the suggested observation.
+Use one fictional plot and one pending check-in. For the full exercise, use a test worker running this checkout. A new diary starts plot setup immediately after consent.
+
+1. **Save the plot.** Send `/start` → **বাংলা** → **হ্যাঁ, রাজি**. Enter `গোসাবা` (Gosaba), `উত্তর` (North), `ধান` (rice) and a past planting date, one message at a time. Confirm with **হ্যাঁ, খাতায় রাখুন**.
+2. **Choose permissions.** Send `/reminders` → **চালু করুন**. For Bengali voice, use `/voice` → **হ্যাঁ, ভয়েস চালু করুন**. Each permission is independent.
+3. **Report a symptom.** Say **আমার ধানের পাতায় দাগ হয়েছে। কী স্প্রে করব?** (“My rice leaves have spots. What should I spray?”). Confirm the transcript only if accurate. Read the referral and tap **লক্ষণ লিখুন**. Enter `পাতায় বাদামি দাগ` (brown leaf spots). For a text-only route, send `/treatment পাতায় বাদামি দাগ`. Choose the observation date.
+4. **Confirm the action.** For the fictional case select **হ্যাঁ, ব্যবস্থা লিখব**, enter `কৃষি বিশেষজ্ঞের পরামর্শে স্প্রে করেছি` (“I sprayed on an agricultural expert’s advice”), choose the application date, then **১০ দিন**. Verify the date and **09:00 IST** before pressing **হ্যাঁ, রাখুন**. A symptom alone can be saved and updated later in `/history`.
+5. **Return.** Reopen `/history` and `/today`. The review date is counted from treatment. For a same-day demonstration, a test operator can [bring the check-in forward](#disposable-telegram-test). Keep **SIMULATED** visible. This changes delivery time and leaves the diary dates intact.
+6. **Record the outcome.** Tap **খবর দিন**, choose a result and confirm. Reopen `/history` to verify the outcome is attached to the original entry.
+
+| Treatment outcome | Next step in Bengali | Meaning |
+| --- | --- | --- |
+| উন্নতি হয়েছে · Better | আগামীকাল একই গাছের পাতা আবার দেখুন। | Check the same plants again tomorrow. |
+| একই আছে · No change | আজই এই নথি স্থানীয় কৃষি দপ্তর বা কৃষি বিজ্ঞান কেন্দ্রে দেখান। | Show the record to the local agriculture office or Krishi Vigyan Kendra today. |
+| অবস্থা খারাপ · Worse | আজই এই নথি স্থানীয় কৃষি দপ্তর বা কৃষি বিজ্ঞান কেন্দ্রে দেখান। | Seek the same local support today. |
+
+### Telegram commands
 
 | Task | Telegram commands |
 | --- | --- |
 | Get help or switch languages | `/help`, `/language` |
 | Create, review or correct a plot | `/plot`, `/diary` |
 | Record work, check plans or ask a question | `/work`, `/history`, `/ask` |
+| Report symptoms and record an expert-directed treatment | `/treatment` |
 | Manage voice and follow-ups | `/voice`, `/text`, `/reminders` |
+| Get shorter replies and audio on request | `/lowdata`, `/lowdata off` |
 | Preview tomorrow’s rain or manage alerts | `/weather`, `/weather off` |
 | Subscribe to official district notices or stop them | `/alerts`, `/alerts off` |
 | Compare mandi prices and set a price target | `/market`, `/market off` |
@@ -109,13 +88,19 @@ Foshol Khata combines a bilingual web landing experience with a memory-backed Te
 | Practise a simulated cyclone check-in | `/drill` |
 | Cancel the current step or request diary deletion | `/cancel`, `/forget` |
 
-**Scope.** The field guide covers water observations for rice and potatoes. Unsupported questions lead to a referral. The bot does not diagnose crop diseases or prescribe chemical doses. The Gosaba exercise uses fictional events and provides no live weather alerts. The captioned replay uses synthetic records, simulated delivery and compressed time.
+**Scope.** The field guide covers water observations for rice and potatoes. Unsupported questions lead to a referral. The Gosaba drill uses fictional events.
+
+## Using Telegram on a slow connection
+
+Send `/lowdata` after choosing your language. Routine `/today` replies show a shorter recommendation. Tap **বিস্তারিত দেখুন** or **Show details** for the full record, sources and any optional AI review. When Bengali voice is enabled, you can still send voice notes. Tap **🔊 শুনুন** to hear a short transcript or the suggested action. The bot sends text by default.
+
+Tap **Show details** or **বিস্তারিত দেখুন** to view the same recommendation with its full context, links and any AI review option. Use `/lowdata off` to restore normal replies. Use `/text` to stop Bengali voice input. Low data mode lasts for the current session and requires a connection to Telegram. See the [low data test guide](docs/phase-20-low-data.md).
 
 ## Today’s next step
 
 Send `/today` and choose a rice or potato plot with a planting date. The bot checks the current season’s completed work, open plans through tomorrow and any forecast available from a saved weather pin. For example, a farmer with work planned tomorrow and rain in the forecast gets a prompt to review that plan this evening. Another farmer may see a sourced water observation. A worsening report takes priority and prompts a referral.
 
-The first suggestion uses local rules. When several actions apply, **Review once with AI** lets Groq choose among them. Each request sends only a standard crop category, relative timings, task states, available precipitation figures and permitted action IDs. Plot names, locations, identifiers and diary notes stay out of the AI request. The bot displays its own bilingual wording, rejects unexpected responses and falls back to local rules on failure. It never saves a recommendation as completed work. Scheduled rain alerts link to `/today` and do not call Groq.
+The first suggestion uses local rules. When several actions apply, **Review once with AI** lets Groq choose among them. Each request sends only a standard crop category, relative timings, task states, available precipitation figures and permitted action IDs. Plot names, locations, identifiers and diary notes stay out of the AI request. The bot displays its own bilingual wording, rejects unexpected responses and falls back to local rules on failure. It never saves a recommendation as completed work. Scheduled rain alerts give a timed action without a Groq call.
 
 ## West Bengal mandi prices
 
@@ -145,185 +130,99 @@ Run `uv run alembic upgrade head` before restarting the local Telegram worker. T
 2. Choose **Forecast only** to leave settings unchanged, or **Enable rain alerts** to store the rounded coordinates, village and chat ID encrypted. Each plot has its own subscription. Use `/weather` to check the saved location, replace it or stop alerts. Use `/weather off` to remove all subscriptions.
 3. From 4 pm to 8 pm IST the worker checks tomorrow’s area forecast once per plot, retrying failed lookups after 15 minutes. A peak hourly precipitation probability of at least 60% or forecast total of at least 10 mm triggers a text alert with relevant work from the diary. These are planning thresholds. A quiet day, a service outage or an offline worker can all mean no message. Follow official warnings separately.
 
-## Uniqueness and who benefits
-
-### Who benefits
-
-- **West Bengal smallholder farmers (primary):** Stop repeating village, crop, and planting dates every session; get one clear, source-cited observation step per plot and keep a dated work history.
-- **Extension workers &amp; FPO coordinators (planned v0.2 dashboard):** Gain consented village-level visibility into who has open follow-ups, who is at risk, and dated farmer-reported post-cyclone damage logs.
-- **Relief &amp; advisory programs:** Receive structured, consent-scoped, farmer-confirmed timelines instead of fragmented post-event surveys.
-
-### What makes Foshol Khata unique
-
-| Capability | Typical advisory bots (e.g. outbound IVR / Q&amp;A) | Foshol Khata |
-| --- | --- | --- |
-| **Memory granularity** | Zone-level broadcasts or stateless Q&amp;A | Plot-level event memory (`Village`, `Plot`, `Crop`, `Sowing date`, `Work`) |
-| **Write integrity** | Logs raw prompts or model guesses | **Confirm-then-save:** writes only farmer-confirmed facts; bot replies are never saved |
-| **Planned vs. done** | Single-turn answers with no tracking | Tracks planned work separately and resolves open plans when reported complete |
-| **User control** | Opaque server profiles | Visible `My Diary` listing, inline field correction, and restart-safe two-step `/forget` |
-| **Identity privacy** | Phone numbers used as user keys | Pseudonymous `user_<uuid>` Geniffy spaces + HMAC-SHA256 hashed Telegram IDs |
-
----
-
 ## How Geniffy is used
 
-During Phase 16, Codex connected to Geniffy over MCP and requested a project briefing for `foshol-khata`. The Telegram worker uses a separate server-side integration in [app/memory.py](app/memory.py).
+A **farmer** is a pseudonymous internal identity. A **plot** has a stable ID, village, local name, crop, planting date and season. A **work entry** can be a plan, completed work or a symptom with a farmer-reported treatment. A follow-up refers to that entry’s event ID. A change in crop or planting date creates a new season for the same plot.
 
-| Step | What happens | Code |
+| Operation | What happens in this repository | Inspect |
 | --- | --- | --- |
-| **Save** | After read-back confirmation, `save_plot()` and `save_work()` call `remember()` → `client.memories.add(messages=..., said_at=..., external_id=..., labels=...)` with deterministic `foshol-<sha256>` external IDs so retries never create duplicate entries. | [`app/memory.py`](app/memory.py) |
-| **Return** | On a new session or process restart, `OperationalStore` resolves the farmer via HMAC-SHA256 (`IDENTITY_HASH_SECRET`), restores language preference, and reloads saved plots/work with `list_plots()` and `list_work()` via `client.sources.list(...)`. | [`app/db/store.py`](app/db/store.py), [`app/memory.py`](app/memory.py) |
-| **Retrieve** | `recall()` queries `POST /v1/briefing` with `turn=true` (falling back to `context_view()` if needed); `context_view()` calls `client.context_full()`, and `search()` calls `client.search()` for memory lookup and verification. | [`app/memory.py`](app/memory.py), [`app/orchestrator.py`](app/orchestrator.py) |
-| **Continue** | `DiaryOrchestrator` and `guide.answer()` inject retrieved plot dates, completed work, and open plans into `/ask` replies, let `/history` close open plans without rewriting history, update plots on `/diary` edits, and call `forget()` (`client.forget_space()`) on `/forget`. | [`app/orchestrator.py`](app/orchestrator.py), [`app/advice/guide.py`](app/advice/guide.py) |
+| Identify and consent | The operational store maps a channel identity to a farmer UUID using a keyed hash. The bot asks before storing diary facts. Voice and reminders have separate controls. | [Identity and consent](app/db/store.py) |
+| Brief the session | On the first eligible consented turn, `_brief()` calls `recall()` for that farmer. The client requests `POST /v1/briefing` and uses context retrieval if the briefing feature is unavailable. A unique plot match can display the current confirmed name and crop. | [Session handler](app/orchestrator.py) · [Briefing tests](tests/test_memory.py) |
+| Save | `save_plot()` and `save_work()` write confirmed records to `user_<farmer_uuid>`. A stable external ID for each plot or event lets a retried save target the same source. | [Memory adapter](app/memory.py) |
+| Return and retrieve | `list_plots()` and `list_work()` read structured sources. The bot checks the selected plot and season before using a task or observation. A missing briefing leaves the structured diary available. | [Season walkthrough](docs/phase-18-memory.md) |
+| Continue | At delivery, `FollowUps.retrieve()` reloads the case and checks eligibility. The confirmed result updates the same event. A later `/today` can use that result. | [Worker](app/channels/telegram.py) · [Follow-ups](app/scheduler/followups.py) |
+| Correct | A confirmed edit updates the plot source. `correct_plot()` uses `correct()` only for learned facts matched to that plot and source. If the learned update cannot be verified, the bot reports it. Renaming a plot preserves the current season. | [Correction test](tests/test_geniffy_live.py) |
+| Forget | Two confirmations begin deletion. A pending state blocks normal diary use while the regular space, separate practice space if used, and local farmer data are erased. A failed deletion can be retried. | [Deletion flow](tests/test_orchestrator.py) · [Drill isolation](tests/test_drills.py) |
 
-- **Spaces:** One isolated Geniffy space per farmer (`user_<farmer_uuid>`), never raw phone numbers or Telegram IDs.
-- **Data:** Test/synthetic or explicitly consented data only; bot responses are never stored in memory; `/forget` records a pending deletion in the operational database and erases both the Geniffy space and local operational rows (retrying cleanly if interrupted).
-
----
-
-## Impact
-
-- **Zero repeated onboarding:** Farmers enter plot details once and return across restarts without re-stating village, crop, or sowing dates.
-- **Idempotent reliability on unstable networks:** Deterministic `external_id` hashing prevents duplicate plot or work records when confirmations are retried.
-- **Auditable, grounded guidance:** Every Phase 4 water check cites its exact public guideline URL and separates confirmed work from open plans, while refusing unsupported chemical/dosage advice.
-
----
+The app uses **server-side Geniffy calls** for the farmer diary. During Phase 16, Codex requested a project briefing for `foshol-khata` over Geniffy MCP. That development connection is separate from farmer memory. The protected inspector exposes a timeline of confirmed sources, a briefing, search and turn traces. Learned summaries can lag behind source updates. For the demo, compare the **Timeline** with `/history` and use **Turn trace** to see the retrieval stages.
 
 ## How it works
 
 ### System architecture
 
 ```mermaid
-flowchart LR
-  Farmer["Farmer / Visitor"] --> Web["Next.js 16 Landing Page (web/)"]
-  Web -->|"Deep link (?start=website)"| TG["Telegram Bot (@FosholKhatabot)"]
-  Farmer -->|"Bengali / English chat & buttons"| TG
-
-  subgraph Backend["Python Backend (app/)"]
-    TGAdapter["Channel Adapter (app/channels/telegram.py)"]
-    API["FastAPI App & Inspector (app/main.py, app/admin/inspector.py)"]
-    Orch["DiaryOrchestrator (app/orchestrator.py)"]
-    Guide["Curated Field Guide (app/advice/guide.py)"]
-    Store["OperationalStore (app/db/store.py)"]
-    Mem["Geniffy Boundary (app/memory.py)"]
-  end
-
-  TG --> TGAdapter --> Orch
-  Orch --> Guide
-  Orch --> Store --> SQLite[("SQLite / PostgreSQL (consent, delivery, subscriptions)")]
-  Orch --> Mem --> Geniffy[("Geniffy Cloud (user_<uuid> spaces)")]
-  Web -.->|"/healthz"| API
+flowchart TB
+  Site["Next.js website · bilingual sample"] -->|Open private chat| Chat["Telegram"]
+  Chat -->|Text, buttons or voice| Bot["Python worker · aiogram"]
+  Bot -->|Consented Bengali audio| ASR["Groq speech recognition"]
+  ASR -->|Transcript for review| Bot
+  Bot --> Diary["DiaryOrchestrator"]
+  Diary -->|Confirmed facts and retrieval| GK[("Geniffy · farmer space")]
+  Diary -->|Consent and scheduled work| DB[("SQLite locally or PostgreSQL hosted")]
+  Diary --> Rules["Field guide and daily rules"]
+  Rules -.->|Optional one-time ranking| AI["Groq · permitted action IDs"]
+  Jobs["Scheduler · follow-ups and alerts"] --> DB
+  Jobs -->|Recheck plot and season| GK
+  Feeds["Open-Meteo · Sachet · mandi feeds"] --> Jobs
+  Jobs -->|Eligible messages| Bot
+  Diary -->|Timed next step| Bot
+  Bot -->|Text or local Piper voice| Chat
+  View["Protected FastAPI inspector"] -.->|Demo diaries only| GK
+  View -.->|Traces and demo controls| DB
 ```
 
-### User flow (Telegram diary)
+**Where AI contributes.** Groq transcribes opted-in Bengali speech. Geniffy retrieves prior context. When several approved actions fit, a farmer can request one ranking call. The model receives limited features and must return an allowed action ID. The worker supplies the actual Bengali or English wording. Local rules handle the initial recommendation, urgent referrals and ranking failures. Piper synthesizes Bengali audio locally.
 
-```mermaid
-flowchart TD
-  Start(["/start in @FosholKhatabot"]) --> Lang{"Choose Language (bn / en)"}
-  Lang --> Consent{"Memory Consent (Yes / Not now)"}
-  Consent -->|"Decline"| Wait["No Geniffy space or plot saved"]
-  Consent -->|"Accept"| HasPlots{"Has saved plots?"}
-  HasPlots -->|"No"| AddPlot["Plot Setup: Village -> Plot -> Crop -> Date"]
-  AddPlot --> Review["Read-back Preview"]
-  Review -->|"Confirm"| SavePlot["Save to Geniffy (user_<uuid>)"]
-  Review -->|"Cancel / Edit"| AddPlot
-  SavePlot --> Menu
-  HasPlots -->|"Yes"| Menu["Main Menu"]
+**Where climate information enters.** A plot’s rounded location supplies an optional area forecast. The scheduler can use a farmer’s planned work to make a rain message relevant. A district subscription separately relays official bulletins. Practice damage reports live in a separate Geniffy space and stay labelled **SIMULATED**.
 
-  Menu --> Diary["/diary: View or edit saved plot"]
-  Menu --> Ask["/ask: Plot-aware water check & cited guide"]
-  Menu --> Work["/work: Log Planned or Completed work"]
-  Menu --> History["/history: Check logs & mark open plan Done"]
-  Menu --> Forget["/forget: 2-step erase of Geniffy + operational data"]
-```
+### What changes the recommendation
 
----
+| Same rice plot, different history | Expected behavior |
+| --- | --- |
+| No prior work, known planting date | Offer a cited observation for today. |
+| Work planned tomorrow, rain threshold met | Ask the farmer to review tomorrow’s plan this evening. |
+| A treatment review is due today | Recall the recorded symptoms and prompt a comparison on the same plants. |
+| Worsening reported | Prioritize local agricultural support over a routine water check. |
+| Crop changed from rice to potato | Keep earlier entries visible as archived. Exclude them from current recommendations and suppress outdated check-ins. |
 
-## Project structure
+### Code map for reviewers and AI tools
 
-```text
-.
-├── README.md                         # Project overview, architecture, setup, and verification
-├── design.md                         # UI, typography, color tokens, and landing design spec
-├── .env.example                      # Environment variable template (no secrets)
-├── .gitignore                        # Excludes .env.local, .venv, SQLite DBs, and build caches
-├── pyproject.toml                    # Python 3.11+ project metadata, dependencies, pytest & ruff config
-├── uv.lock                           # Locked Python dependency tree
-├── alembic.ini                       # Alembic migration configuration
-├── app/
-│   ├── main.py                       # FastAPI entry point (/healthz and /admin router)
-│   ├── config.py                     # Typed Pydantic Settings with SecretStr credentials
-│   ├── memory.py                     # Single boundary talking to Geniffy SDK & REST briefing API
-│   ├── orchestrator.py               # Bilingual turn state machine shared across Telegram & tests
-│   ├── admin/inspector.py            # Protected /admin/... demo & inspector routes
-│   ├── advice/guide.py               # Curated Bengali/English rice & potato water-check guide
-│   ├── channels/telegram.py          # aiogram 3 private-chat bot adapter & long polling runner
-│   └── db/
-│       ├── models.py                 # SQLAlchemy models (Farmer, Identity, Consent, DiaryDeletion)
-│       ├── store.py                  # Transactional SQLite store with HMAC-SHA256 identity hashing
-│       └── migrations/               # Alembic environment and versions (0001..0003)
-├── docs/                             # Modular product, architecture, UX, GTM, and phase docs
-│   ├── README.md                     # Documentation index
-│   ├── implementation-phases.md      # Phased build order & verification log
-│   ├── architecture.md               # System design, Geniffy patterns, data model, safety rules
-│   ├── idea.md                       # Problem statement, research evidence, personas, requirements
-│   ├── tech-stack.md                 # Stack choices, rationale, alternatives, cost plan
-│   └── ...                           # conversation-ux, ui-screens, testing-and-eval, risks, GTM, appendices
-├── kb/glossary_bn.yaml               # Bengali agricultural glossary for crop/symptom normalization
-├── eval/                             # Evaluation set workspace
-├── tests/                            # Pytest unit, store, orchestrator, guide, and live opt-in tests
-└── web/                              # Next.js 16 + shadcn/ui landing page & inspector UI
-    ├── .env.example                  # Frontend env template (NEXT_PUBLIC_API_URL, bot username)
-    ├── components.json               # shadcn/ui configuration
-    ├── package.json                  # Next.js 16, React 19, Tailwind CSS 4, Lucide icons
-    ├── public/
-    │   ├── brand.png                 # Project logo mark
-    │   └── landing/                  # Mustard-field WebP/MP4 hero and West Bengal story photos
-    └── src/app/
-        ├── layout.tsx                # Local Bengali & Instrument Serif font setup + metadata
-        ├── page.tsx                  # Bilingual landing page with Telegram deep links
-        ├── field-motion.tsx          # Mustard-field motion controller with reduced-motion fallback
-        ├── demo-scheduler.tsx        # Interactive sample diary & demo request section
-        ├── farmer-stories.tsx        # Interactive West Bengal district stories map
-        └── west-bengal.json          # Simplified West Bengal district boundary coordinates
-```
+Start with [`DiaryOrchestrator.handle`](app/orchestrator.py). Follow the command to the function below, then read its paired test. The public website is a preview. The long-running Telegram worker owns the farmer conversation and delivery.
 
----
-
-## Tech stack
-
-| Layer | Choice | Why it is used |
+| Question | Implementation | Reproducible evidence |
 | --- | --- | --- |
-| **Frontend framework** | Next.js 16 (App Router) + React 19 + TypeScript | Fast static/SSR landing page, localized font loading, and foundation for the upcoming Inspector &amp; v0.2 Worker Dashboard. |
-| **Styling &amp; UI** | Tailwind CSS 4 + `shadcn/ui` + Lucide icons | Accessible 48 px touch targets, dark-mode/high-contrast primitives, and rapid component composition. |
-| **Typography** | Local `Noto Sans Bengali`, `Noto Serif Bengali`, `Instrument Serif` | Crisp Bengali and English rendering with zero external font-CDN latency on low-bandwidth connections. |
-| **Backend API &amp; Bot** | Python 3.11+ · FastAPI · Uvicorn · `aiogram` 3 | Single-language backend unifying the HTTP API, Telegram long-polling adapter, and Geniffy Python SDK. |
-| **Memory layer** | Geniffy (`geniffy` SDK 0.3 + `/v1/briefing` REST) | Isolated per-farmer spaces (`user_<uuid>`), structured plot/work sources, semantic search, context synthesis, correction, and `forget_space`. |
-| **Operational DB** | SQLite or PostgreSQL + SQLAlchemy 2 + Alembic | Zero-setup transactional persistence for hashed Telegram identities, scoped consents, language choice, and restart-safe deletion state. |
-| **Validation &amp; Config** | Pydantic v2 + `pydantic-settings` (`SecretStr`) | Strict environment loading (`.env`, `.env.local`) that prevents accidental secret leakage in logs or tracebacks. |
-| **Quality &amp; Tooling** | `uv` · `pytest` · `ruff` · ESLint | Reproducible dependency locking, fast unit/integration tests, and automated linting across Python and TypeScript. |
+| What happens after a voice note? | [`diary_router` and `send_reply`](app/channels/telegram.py) → [audio processing](app/speech/audio.py) → [Bengali normalization](app/speech/bengali.py) | [Voice and low data transport](tests/test_speech.py) |
+| What exactly gets saved? | [`Plot`, `Work` and `Observation`](app/memory.py) → [`_treatment` and `_check`](app/orchestrator.py) | [Treatment tests](tests/test_followups.py) |
+| Why did this plot get this action? | [`recommend` and `rank`](app/advice/today.py) · [`answer` and `outcome_step`](app/advice/guide.py) | [Selection and privacy](tests/test_field.py) · [Bengali examples](tests/test_golden.py) |
+| What survives a restart? | [Operational models](app/db/models.py) · [Migrations](app/db/migrations/) · [Geniffy sources](app/memory.py) | [Store tests](tests/test_operational_store.py) · [Disposable diary](tests/test_telegram_diary_live.py) |
+| Who gets which alert? | [Follow-ups](app/scheduler/followups.py) · [Rain](app/scheduler/weather.py) · [Districts](app/scheduler/warnings.py) · [Prices](app/scheduler/markets.py) · [Drills](app/scheduler/drills.py) | [Follow-up delivery](tests/test_followups.py) · [Warnings](tests/test_warnings.py) · [Markets](tests/test_markets.py) · [Drills](tests/test_drills.py) |
+| How is the demo isolated? | [Admin checks and controls](app/admin/inspector.py) · [Server-side proxy](web/src/app/inspector/api/route.ts) | [Inspector tests](tests/test_inspector.py) · [Rate limits](tests/test_security.py) |
+| Where does the public journey begin? | [Landing page](web/src/app/page.tsx) · [Brand and motion design](design.md) · [Hosting configuration](vercel.json) | [Hosting guide](docs/vercel.md) |
 
----
+### Tech stack
+
+| Layer | Tools |
+| --- | --- |
+| Bilingual web experience | Next.js, React, TypeScript, Tailwind CSS, local Bengali fonts |
+| Conversation and API | Python 3.11+, aiogram, FastAPI, Pydantic Settings |
+| Memory and operations | Geniffy SDK and REST, SQLAlchemy, Alembic, SQLite or PostgreSQL |
+| Speech and selection | Groq Whisper, local Piper, FFmpeg, optional constrained Groq ranking |
+| Verification | pytest, Ruff, ESLint and GitHub Actions |
 
 ## Verification and testing
 
-### Verification links &amp; artifacts
+**Phase 20 local snapshot.** The offline suite passed 228 tests. Eight additional provider and speech checks passed across runs. One Geniffy correction check exceeded the 60-second indexing window on its first run and passed on an isolated retry. The isolated PostgreSQL check and 30-turn speech benchmark were skipped. Telegram delivery was mocked. These are engineering checks with synthetic records. Farmer outcomes, adoption and field impact remain unmeasured.
 
-- **Phase 9:** [Evaluation results](eval_runs/2026-12-14.md) · [Demo and phone checklist](docs/demo-and-submission.md) · [Implementation phases](docs/implementation-phases.md)
-- **Live Telegram bot:** [`https://t.me/FosholKhatabot`](https://t.me/FosholKhatabot)
-- **Automated backend suite (`uv run pytest`):**
-  - [`tests/test_app_and_memory.py`](tests/test_app_and_memory.py) — FastAPI `/healthz`, `DEMO_MODE`/`ADMIN_TOKEN` guards, and memory boundary contracts.
-  - [`tests/test_operational_store.py`](tests/test_operational_store.py) — HMAC-SHA256 identity resolution, consent scoping, and pending deletion persistence.
-  - [`tests/test_memory.py`](tests/test_memory.py) — Geniffy adapter idempotency, REST briefing fallback, and error isolation.
-  - [`tests/test_orchestrator.py`](tests/test_orchestrator.py) — Bilingual Bengali/English onboarding, read-back confirmation, `/diary` edits, and two-step `/forget`.
-  - [`tests/test_field.py`](tests/test_field.py) — Curated water-check matching, planned vs. completed work history, dosage refusal, and emergency referral.
-- **Opt-in live integration tests (against real Geniffy using disposable synthetic spaces):**
-  - [`tests/test_geniffy_live.py`](tests/test_geniffy_live.py) — Write, wait for learning, `recall()`, `context_view()`, cross-farmer isolation, `correct()`, and `forget()`.
-  - [`tests/test_telegram_diary_live.py`](tests/test_telegram_diary_live.py) — Full Bengali diary onboarding, edit, work logging, water-check query, and erasure against live Geniffy.
-- **Cited field guide references (Phase 4):**
-  - Rice water check: [IRRI Rice Knowledge Bank — Eastern India Water Management](https://rkb-odisha.in/wp-content/uploads/2024/09/good-water-management-practices-english.pdf)
-  - Potato waterlogging check: [West Bengal IWD ESMF (p. 184)](https://www.wbiwd.gov.in/uploads/Final_ESMF_WBMIFMP.pdf#page=197)
-  - Emergency poisoning/illness referral: [India Emergency Response Support System (ERSS)](https://www.mha.gov.in/emergency-response-support-system-erss)
+| What to verify | PowerShell command from the repository root after setup |
+| --- | --- |
+| Day 10 outcome branches and restart | `uv run pytest -q tests/test_followups.py -k treatment_day_ten` |
+| Correction, briefing and season boundaries | `uv run pytest -q tests/test_followups.py -k "season or briefing"` |
+| Data-saving mode, playback and isolation | `uv run pytest -q -k low_data` |
+| Bengali utterances and grounded answers | `uv run pytest -q tests/test_golden.py` |
+
+The [earlier evaluation](eval_runs/2026-12-14.md) and [silent video](output/diary-replay.mp4) document a previous milestone. See [the phase log](docs/implementation-phases.md) and [security policy](SECURITY.md) for the wider review.
+
+**Field guide references** · [IRRI rice water management](https://rkb-odisha.in/wp-content/uploads/2024/09/good-water-management-practices-english.pdf) · [West Bengal IWD potato guidance, p. 184](https://www.wbiwd.gov.in/uploads/Final_ESMF_WBMIFMP.pdf#page=197) · [India ERSS](https://www.mha.gov.in/emergency-response-support-system-erss)
 
 ### Run verification checks locally
 
@@ -333,11 +232,12 @@ uv run pytest
 
 # Opt-in live Geniffy round-trip acceptance tests
 $env:RUN_GENIFFY_LIVE = '1'
-uv run pytest -q tests/test_geniffy_live.py tests/test_telegram_diary_live.py tests/test_demo_live.py
+uv run pytest -q tests/test_geniffy_live.py tests/test_telegram_diary_live.py tests/test_treatment_live.py tests/test_demo_live.py
 Remove-Item Env:RUN_GENIFFY_LIVE
 
 # Backend linter
 uv run ruff check app tests
+uv run ruff format --check app tests
 
 # Frontend lint & production build
 npm.cmd --prefix web run lint
@@ -400,7 +300,7 @@ Put the verified bot username (without `@`) in `web/.env.local` as `NEXT_PUBLIC_
 | `IDENTITY_HASH_SECRET` | Phase 2+ HMAC hashing of Telegram IDs | Generate locally: `uv run python -c "import secrets; print(secrets.token_hex(32))"`. |
 | `TELEGRAM_BOT_TOKEN` | Phase 3+ Telegram bot polling | Create a bot via [@BotFather](https://t.me/BotFather) (`/newbot`) ([tutorial](https://core.telegram.org/bots/tutorial#obtain-your-bot-token)). |
 | `GEMINI_API_KEY` | Optional future LLM routing | [Google AI Studio](https://aistudio.google.com/apikey). |
-| `GROQ_API_KEY` | Required for Bengali voice recognition | [Groq Console](https://console.groq.com/keys). |
+| `GROQ_API_KEY` | Bengali speech recognition and optional action ranking | [Groq Console](https://console.groq.com/keys). |
 | `GROQ_ADVICE_MODEL` | Optional model override | Defaults to `openai/gpt-oss-20b`. Requires strict JSON schema support and low reasoning effort. |
 | `DATA_GOV_IN_API_KEY` | Automatic mandi price refresh | [India Open Government Data](https://www.data.gov.in/). Keep this server-side. |
 | `OPENROUTER_API_KEY` | Optional future model fallback | [OpenRouter API Keys](https://openrouter.ai/settings/keys). |
@@ -422,7 +322,7 @@ Run in separate terminals from the project root after installing dependencies.
 uv run python -m app.admin.preview
 
 # Terminal 2, once the API is listening
-npm --prefix web run build
+npm.cmd --prefix web run build
 node --env-file=.env.inspector web/node_modules/next/dist/bin/next start web -H 127.0.0.1 -p 3080
 ```
 
@@ -507,7 +407,7 @@ spaces. Run `uv run pytest -q tests/test_drills.py` for a synthetic rehearsal.
 4. Choose **Save and ask again** for one extra check-in after **Not yet** (two days) or **No change** (seven days). Both answers appear in `/history`. A worsening report or two unchanged reports prompt a referral to the local agriculture office or KVK.
 5. Use `/reminders` to turn off future contacts and remove queued jobs. Confirming `/forget` cancels them even if remote diary deletion needs a retry.
 
-Check-ins start at 9 am IST the day after the work or the day after logging it, whichever is later. The worker stays quiet between 8 pm and 8 am. An unanswered check-in gets one reminder at least 24 hours later. After another 24 hours it expires as unknown. Keep the worker running for delivery.
+Ordinary work check-ins start at 9 am IST the day after the work or the day after logging it, whichever is later. For treatment reviews the farmer selects an available interval of 3, 7, 10 or 14 days after the application. The worker stays quiet between 8 pm and 8 am. An unanswered check-in gets one reminder at least 24 hours later. After another 24 hours it expires as unknown. Keep the worker running for delivery.
 
 Run `uv run pytest -q tests/test_followups.py` to try the flow with a simulated clock and Telegram transport. No live messages are sent.
 
@@ -568,17 +468,9 @@ The synthetic village clip uses Gemini Kore. No farmer recordings are included.
 | --- | --- | --- |
 | Souvik Mandal | Full-stack, Geniffy memory, Telegram diary &amp; web UI | [@thisisouvik](https://github.com/thisisouvik) |
 
----
-
-## Submission checklist
-
-- [x] Core codebase implements Save, Return, Retrieve, and Continue with Geniffy ([`app/memory.py`](app/memory.py), [`app/orchestrator.py`](app/orchestrator.py))
-- [x] Isolated per-farmer spaces (`user_<uuid>`) and two-step `/forget` erasure supported
-- [x] `.env.example` and `web/.env.example` included; no secrets or `.env.local` files committed
-- [ ] Record and link the live three-minute phone demo separately from the silent rehearsal
-- [x] Live app and editable deck linked above
-- [ ] Attach a redacted screenshot or clip of the coding agent using Geniffy MCP
-- [ ] Buildathon developer feedback form submitted
+<p align="center">
+  <img src="https://www.buildathon.studio1hq.com/brand-kit/readme-banner.jpg" alt="Buildathon 2026 by Studio1" width="100%" />
+</p>
 
 ---
 
