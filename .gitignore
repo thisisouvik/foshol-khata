@@ -58,3 +58,15 @@ Thumbs.db
 /web/public/landing/20841296.webp
 /web/public/landing/29039798.webp
 /web/public/landing/region.webp
+
+# Local planning, recording notes and rehearsal material
+/docs/demo-and-submission.md
+/docs/roadmap-and-plan.md
+/docs/market-and-gtm.md
+/docs/appendices.md
+/docs/idea.md
+/docs/ui-screens.md
+/eval/replay.mjs
+/eval_runs/rehearsal.json
+/docs/three-minute-demo.md
+/docs/demo-captions.en.srt

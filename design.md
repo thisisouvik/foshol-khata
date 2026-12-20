@@ -55,7 +55,7 @@ The built-in image generator used this prompt for the illustration.
 | Inspector, v0.1 | Protected Next.js view for the demo. Use the same paper, ink, and forest colors for the memory timeline, turn trace, and demo controls. Keep simulated alerts and forced follow-ups clearly labeled. |
 | Extension-worker dashboard, v0.2 | Reuse the web tokens for a readable village overview and dated damage reports. Show plot history only after sharing consent. |
 
-See the existing [UI screens](docs/ui-screens.md) and [conversation design](docs/conversation-ux.md) for the detailed flows.
+See the [conversation design](docs/conversation-ux.md) for the detailed flows.
 
 
 ## Public landing page preview

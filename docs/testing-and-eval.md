@@ -18,8 +18,6 @@ try {
 }
 ```
 
-To refresh the recorded responses, set `EXPORT_DEMO_TRANSCRIPT=1` for the live rehearsal test only. Review the resulting synthetic transcript before regenerating the captioned replay with `node eval/replay.mjs` and an FFmpeg build with libass on PATH. The renderer uses Windows Nirmala UI, Segoe UI and the bundled Instrument Serif. It overwrites the local MP4.
-
 ## 1. Test Layers
 
 | Layer | Scope |
