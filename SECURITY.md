@@ -34,3 +34,34 @@ releasing a fix. Ask before crediting the reporter publicly.
   at their providers, preserve redacted evidence and assess affected records.
   Restore service with replacement credentials and verify isolation with a
   synthetic account. Coordinate identity key recovery before restarting.
+
+## Request limits
+
+The app uses rolling 60-second windows. HTTP clients receive a 429 response
+and a Retry-After delay in seconds when a limit is reached.
+
+| Entry point | Limit | Scope |
+| --- | ---: | --- |
+| FastAPI public routes including /healthz | 120 | Per client address |
+| All FastAPI /admin routes combined | 90 | Per client address |
+| Invalid admin tokens | 5 | Per client address across all admin routes |
+| Authenticated /admin/demo controls | 10 | Shared by the inspector |
+| Next.js /inspector/api after origin and header checks | 120 | Shared by the inspector |
+| Inspector login attempts, including successes | 5 | Shared by the inspector |
+| Inspector control requests | 10 | Shared by the inspector |
+| Telegram private updates including buttons | 40 | Per sender |
+| Telegram voice uploads within the update quota | 8 | Per sender |
+
+Telegram sends at most one cooldown notice per sender per minute. Inspector
+JSON requests have a 4 KiB limit. Send fixed-length bodies to FastAPI.
+The API uses the client address supplied by the ASGI server. Configure
+trusted proxy addresses narrowly. A proxy can cause users to share a quota.
+
+Counters are local to a process and reset on restart. A scaled deployment
+or serverless instance can have independent counters. Keep the inspector
+disabled outside controlled demonstrations. For a deployment-wide cap,
+apply a shared limit at the hosting edge before enabling public inspector access.
+
+Run the local checks with `uv run pytest tests/test_security.py tests/test_inspector.py`
+and, from the web directory with Node 24, `node --test tests/inspector.test.mjs`.
+Tests use synthetic identities and stub external delivery.
