@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
@@ -528,7 +528,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.14.0" },
     { name = "cryptography", specifier = ">=46" },
     { name = "fastapi", specifier = ">=0.115.0" },
-    { name = "geniffy", specifier = ">=0.3.0,<0.4" },
+    { name = "geniffy", specifier = ">=0.3.0,<0.9" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "imageio-ffmpeg", specifier = ">=0.6,<0.7" },
     { name = "piper-tts", specifier = ">=1.9,<2" },
@@ -654,14 +654,14 @@ wheels = [
 
 [[package]]
 name = "geniffy"
-version = "0.3.0"
+version = "0.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8a/68/0c10d3b2586822862cb33ce302c5e85c4f86b139454a4b45625c09917ed7/geniffy-0.3.0.tar.gz", hash = "sha256:8170519fa9ad1979f2ab2d71846b31118c2b9de2327ee078051699b191b937ad", size = 42155, upload-time = "2026-10-06T04:54:36.915Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a7/5f/9949aa95734045348940aea03f35301e2e57b2c092817ec1529face5b04c/geniffy-0.8.0.tar.gz", hash = "sha256:fa5f95c114fd64cde6b569eee3646b708afd665c873bcebb5e811f622e047f0a", size = 93155, upload-time = "2026-12-13T04:00:39.92Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ea/5f/1facb0d4ab49795fcd34f01bfe230720328f8f38d93b72ed139b314efcc4/geniffy-0.3.0-py3-none-any.whl", hash = "sha256:1bd1b61336595a0f6353a5157cf078d497610552fae13dda8345a9cb93c142e2", size = 26406, upload-time = "2026-10-06T04:54:35.726Z" },
+    { url = "https://files.pythonhosted.org/packages/b4/9e/fa1e246cecece412f23410f90e10db535aa9dd501517fda5e02ee2f036b7/geniffy-0.8.0-py3-none-any.whl", hash = "sha256:c694d82a7532b15a02998602a848d2243807477f92bedacb5c312959a379a06f", size = 54412, upload-time = "2026-12-13T04:00:38.766Z" },
 ]
 
 [[package]]
