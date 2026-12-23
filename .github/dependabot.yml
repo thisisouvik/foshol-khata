@@ -12,7 +12,15 @@ updates:
     directory: /web
     schedule:
       interval: weekly
+    ignore:
+      # eslint-config-next / typescript-eslint requires typescript < 6.1.0
+      - dependency-name: "typescript"
+        versions: [">=7.0.0"]
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # onnxruntime wheels currently support up to CPython 3.14 (no cp315 wheel yet)
+      - dependency-name: "python"
+        versions: [">=3.15"]
