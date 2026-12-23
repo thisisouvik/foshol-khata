@@ -20,7 +20,7 @@ ENV FOSHOL_HOSTED=1
 RUN python -m app.speech.install
 CMD ["python", "-m", "app.hosted_worker"]
 
-FROM node:25-bookworm-slim AS web-build
+FROM node:26-bookworm-slim AS web-build
 WORKDIR /srv
 COPY web/package*.json ./
 RUN npm ci --no-audit --no-fund
@@ -31,7 +31,7 @@ ARG NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=FosholKhatabot
 ENV NEXT_TELEMETRY_DISABLED=1 CONTAINER_BUILD=1
 RUN npm run build
 
-FROM node:25-bookworm-slim AS web
+FROM node:26-bookworm-slim AS web
 WORKDIR /srv
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 COPY --from=web-build --chown=node:node /srv/.next/standalone ./
