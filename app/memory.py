@@ -278,7 +278,7 @@ def recall(farmer_id: str, cue: str) -> str:
     """Get a turn briefing from the farmer's space."""
     space = space_for(farmer_id)
     key = _api_key()
-    # Geniffy 0.3.0 does not expose the documented briefing endpoint in its Python SDK.
+    # Post directly to /v1/briefing so turn=True stays explicit until the SDK parameterizes it.
     with _provider_request("briefing"), _http_client() as http:
         response = http.post(
             f"{DEFAULT_BASE_URL}/v1/briefing",
