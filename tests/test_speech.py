@@ -86,7 +86,7 @@ def test_voice_plot_today_button_keeps_draft_until_confirmed(diary):
     assert "উত্তর" in review.text and "গোসাবা" in review.text and not plots
     saved = tap(bot, review, "হ্যাঁ, খাতায় রাখুন")
     assert len(plots) == 1 and plots[0].sowing_date
-    advice = tap(bot, saved, "আজকের পরামর্শ")
+    advice = tap(bot, saved, "এখন কী করব?")
     assert advice.next_step and "সব ঠিক আছে?" not in advice.text
 
 

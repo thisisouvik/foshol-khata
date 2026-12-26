@@ -99,6 +99,53 @@ def test_step_prioritizes_worsening_even_with_missing_crop_details(field):
     assert "planting date" not in reply.text and "IRRI" not in reply.text
 
 
+def test_farmer_home_groups_actions_and_keeps_settings_reachable(field):
+    send, tap, plots, work = field
+    home = send("/cancel")
+    assert [button.label for button in home.buttons] == [
+        "এখন কী করব?",
+        "জমির খবর দিন",
+        "আমার জমি",
+        "আরও",
+    ]
+    update = tap(home, "জমির খবর দিন")
+    problem = tap(update, "ফসলের সমস্যা জানান")
+    plot_prompt = tap(problem, "1 · North")
+    assert "লক্ষণ" in plot_prompt.text
+    assert not work
+
+    advice = tap(tap(send("/cancel"), "এখন কী করব?"), "1 · North")
+    question = tap(advice, "জমি নিয়ে প্রশ্ন করুন")
+    assert "North" in question.text and "South" not in question.text
+    assert any(button.label == "বাংলায় কথা বলুন" for button in question.buttons)
+
+    diary = tap(send("/cancel"), "আমার জমি")
+    labels = [button.label for button in diary.buttons]
+    assert "সংশোধন · North" in labels
+    assert "কাজের হিসাব" in labels and "নতুন জমি যোগ করুন" in labels
+    more = tap(tap(diary, "মূল মেনু"), "আরও")
+    assert [button.label for button in more.buttons][:3] == [
+        "বৃষ্টির খবর",
+        "জেলার সতর্কবার্তা",
+        "বাজারদর",
+    ]
+    settings = tap(more, "সেটিংস")
+    settings = tap(settings, "কম ডেটা চালু করুন")
+    assert any(button.label == "কম ডেটা বন্ধ করুন" for button in settings.buttons)
+    confirmation = tap(settings, "খাতা মুছুন")
+    assert any(button.label == "এগিয়ে যান" for button in confirmation.buttons)
+    assert len(plots) == 2
+    settings = tap(tap(send("/cancel"), "আরও"), "সেটিংস")
+    language = tap(settings, "ভাষা বদলান")
+    english = tap(language, "English")
+    assert [button.label for button in english.buttons] == [
+        "What should I do now?",
+        "Give a field update",
+        "My plots",
+        "More",
+    ]
+
+
 def test_bengali_advice_and_read_only_views(field):
     send, _, plots, work = field
     plots.pop()
@@ -147,7 +194,7 @@ def test_low_data_details_are_the_same_result_without_a_second_request(field, mo
     assert "/lowdata" in send("/help").text
     assert "Low data is on" in send("/lowdata").text
     short = send("/today")
-    assert [b.label for b in short.buttons] == ["Show details"]
+    assert [b.label for b in short.buttons] == ["Show details", "Home"]
     assert "Check the bund" in short.text and "85%" in short.text
     assert "Previous work" not in short.text and "Groq" not in short.text
     full = tap(short, "Show details")

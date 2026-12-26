@@ -331,6 +331,8 @@ class DiaryOrchestrator:
                 selected = session.actions.get(callback)
                 if selected is None:
                     return self._expired()
+                if selected[0] == "choose_language":
+                    return self._handle(channel_user_id, "/language", None)
                 if selected[0].startswith("weather"):
                     return self._weather(farmer_id, channel_user_id, session, *selected)
                 if selected[0].startswith("alerts"):
@@ -835,17 +837,35 @@ class DiaryOrchestrator:
         return self._reply(
             session,
             text or session.t("আপনার ফসল খাতায় কী করতে চান?", "What would you like to do?"),
-            (session.t("আমার খাতা", "My Diary"), "diary", 0),
-            *self._field_buttons(session),
-            *self._voice_buttons(session),
-            (session.t("কাজের পরে খোঁজ নিন", "Check-in settings"), "reminders", None),
-            (session.t("বৃষ্টির খবর", "Rain alerts"), "weather", None),
-            (session.t("জেলার সতর্কবার্তা", "District alerts"), "alerts", None),
-            (session.t("বাজারদর", "Market prices"), "market", None),
-            (session.t("নতুন জমি যোগ করুন", "Add a plot"), "add", None),
-            (session.t("খাতা মুছুন", "Delete diary"), "forget", None),
+            (session.t("এখন কী করব?", "What should I do now?"), "today", None),
+            (session.t("জমির খবর দিন", "Give a field update"), "field_update_menu", None),
+            (session.t("আমার জমি", "My plots"), "diary", 0),
+            (session.t("আরও", "More"), "more_menu", None),
             step=step,
             listen=listen,
+        )
+
+    @staticmethod
+    def _home_button(session: Session) -> SessionAction:
+        return (session.t("মূল মেনু", "Home"), "resume", None)
+
+    def _settings_menu(self, session: Session) -> Reply:
+        t = session.t
+        return self._reply(
+            session,
+            t("সেটিংস", "Settings"),
+            *self._voice_buttons(session),
+            (t("খোঁজ নেওয়ার সেটিংস", "Check-in settings"), "reminders", None),
+            (
+                t("কম ডেটা বন্ধ করুন", "Turn off low data")
+                if session.low_data
+                else t("কম ডেটা চালু করুন", "Turn on low data"),
+                "toggle_low_data",
+                None,
+            ),
+            (t("ভাষা বদলান", "Change language"), "choose_language", None),
+            (t("খাতা মুছুন", "Delete diary"), "forget", None),
+            (t("ফিরে যান", "Back"), "more_menu", None),
         )
 
     @staticmethod
@@ -991,6 +1011,29 @@ class DiaryOrchestrator:
             )
         if not self.store.has_consent(farmer_id, ConsentScope.MEMORY):
             return self._consent(session)
+        t = session.t
+        if action == "field_update_menu":
+            return self._reply(
+                session,
+                t("জমিতে কী দেখেছেন বা কী কাজ করেছেন?", "What did you notice or do in the field?"),
+                (t("ফসলের সমস্যা জানান", "Report a crop problem"), "treatment", None),
+                (t("কাজ লিখুন", "Log work"), "work", None),
+                self._home_button(session),
+            )
+        if action == "more_menu":
+            return self._reply(
+                session,
+                t("আরও কী দেখতে চান?", "What else would you like to check?"),
+                (t("বৃষ্টির খবর", "Rain alerts"), "weather", None),
+                (t("জেলার সতর্কবার্তা", "District alerts"), "alerts", None),
+                (t("বাজারদর", "Market prices"), "market", None),
+                (t("সেটিংস", "Settings"), "settings_menu", None),
+                self._home_button(session),
+            )
+        if action in ("settings_menu", "toggle_low_data"):
+            if action == "toggle_low_data":
+                session.low_data = not session.low_data
+            return self._settings_menu(session)
         if action == "listen":
             if not (
                 session.low_data
@@ -1083,12 +1126,13 @@ class DiaryOrchestrator:
             return self._menu(session, session.t("বর্তমান কাজটি বাতিল হয়েছে।", "Cancelled."))
         if action == "add":
             return self._add_plot(session)
-        if action in ("today_rank", "today_history"):
+        if action in ("today_rank", "today_history", "today_ask"):
             plot = next((p for p in memory.list_plots(farmer_id) if p.plot_id == value), None)
             if not plot:
                 return self._expired()
-            if action == "today_history":
-                session.turn = FieldTurn("history", plot=plot)
+            if action in ("today_history", "today_ask"):
+                mode = "history" if action == "today_history" else "ask"
+                session.turn = FieldTurn(mode, plot=plot)
                 return self._field(farmer_id, session)
             return self._today_brief(farmer_id, session, plot, True)
         if action in ("ask", "work", "history", "today", "treatment"):
@@ -1249,7 +1293,7 @@ class DiaryOrchestrator:
             session,
             status,
             step=session.t(
-                "এখন এই জমির জন্য আজকের পরামর্শ দেখুন।", "Open Today’s next step for this plot now."
+                "পরামর্শ পেতে ‘এখন কী করব?’ চাপুন।", "Tap “What should I do now?” for this plot."
             )
             if plot.sowing_date
             else guide.planting_step(session.t),
@@ -1283,9 +1327,9 @@ class DiaryOrchestrator:
             actions.append((session.t("পরের জমিগুলো", "Next plots"), "diary", page + 1))
         actions.extend(
             [
-                *self._field_buttons(session),
+                (session.t("কাজের হিসাব", "Work history"), "history", None),
                 (session.t("নতুন জমি যোগ করুন", "Add a plot"), "add", None),
-                (session.t("খাতা মুছুন", "Delete diary"), "forget", None),
+                self._home_button(session),
             ]
         )
         try:
@@ -1488,16 +1532,6 @@ class DiaryOrchestrator:
             else t("এখন আমার খাতায় মহড়ার তথ্য দেখুন।", "Review the practice reports in /diary now."),
         )
 
-    @staticmethod
-    def _field_buttons(session: Session) -> list[SessionAction]:
-        return [
-            (session.t("আজকের পরামর্শ", "Today’s next step"), "today", None),
-            (session.t("জমির পরামর্শ", "Ask about a plot"), "ask", None),
-            (session.t("কাজ লিখুন", "Log work"), "work", None),
-            (session.t("লক্ষণ ও ব্যবস্থা", "Symptoms and treatment"), "treatment", None),
-            (session.t("কাজের হিসাব", "Work history"), "history", None),
-        ]
-
     def _today_brief(self, farmer_id: str, session: Session, plot: Plot, use_ai: bool) -> Reply:
         t = session.t
         day = _today()
@@ -1521,8 +1555,11 @@ class DiaryOrchestrator:
             model=settings.groq_advice_model,
         )
         session.turn = None
+        ask = (t("জমি নিয়ে প্রশ্ন করুন", "Ask about this plot"), "today_ask", plot.plot_id)
         if not brief.can_rank or not settings.groq_api_key:
-            full = self._menu(session, brief.context, step=brief.step)
+            full = self._reply(
+                session, brief.context, ask, self._home_button(session), step=brief.step
+            )
         else:
             full = self._reply(
                 session,
@@ -1534,7 +1571,8 @@ class DiaryOrchestrator:
                 + brief.context,
                 (t("একবার AI দিয়ে দেখুন", "Review once with AI"), "today_rank", plot.plot_id),
                 (t("কাজের হিসাব", "Work history"), "today_history", plot.plot_id),
-                (t("ফিরে যান", "Back"), "cancel", None),
+                ask,
+                self._home_button(session),
                 step=brief.step,
             )
         if not session.low_data or not brief.compact:
@@ -1545,6 +1583,7 @@ class DiaryOrchestrator:
             session,
             brief.compact,
             (t("বিস্তারিত দেখুন", "Show details"), "today_details", None),
+            self._home_button(session),
             step=brief.step,
         )
         session.details = details
@@ -1614,8 +1653,13 @@ class DiaryOrchestrator:
             if not turn.text:
                 return self._reply(
                     session,
-                    heading + t("জমি নিয়ে প্রশ্ন লিখুন।", "Type your question about this plot."),
+                    heading
+                    + t(
+                        "জমি নিয়ে প্রশ্ন বলুন বা লিখুন।" if session.voice else "জমি নিয়ে প্রশ্ন লিখুন।",
+                        "Type your question about this plot.",
+                    ),
                     (t("আজ কী দেখব?", "What should I check today?"), "field_water", None),
+                    *([] if session.voice else self._voice_buttons(session)),
                     back,
                 )
             records = memory.list_work(farmer_id, plot.plot_id)
@@ -2121,7 +2165,13 @@ class DiaryOrchestrator:
                 + t("আর একবার খোঁজ নেব", "One more check-in")
                 + f" · {local(due):%Y-%m-%d %H:%M} IST"
             )
-        return self._menu(session, message, step=guide.outcome_step(updated, t))
+        return self._reply(
+            session,
+            message,
+            (t("কাজের হিসাব", "Work history"), "today_history", plot.plot_id),
+            self._home_button(session),
+            step=guide.outcome_step(updated, t),
+        )
 
     def _edit_plot(self, farmer_id: str, session: Session, plot_id: str) -> Reply:
         plot = next(
